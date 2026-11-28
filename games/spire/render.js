@@ -4,13 +4,10 @@ import heroes from './data/heroes.js'
 import relics from './data/relics_generated.js'
 import Engine from './engine.js'
 
-// 渲染时的资源根路径。模板在 resources/spire/battle.html，
-// 图片在 resources/spire/img/，所以用相对路径 img/ 即可。
-let resRoot = 'img/'
-export function setResRoot (root) {
-  if (root) resRoot = String(root).replace(/\/$/, '') + '/'
-}
-const img = path => `${resRoot}${path}`
+// 图片路径必须用 {{_res_path}} 让 art-template 在渲染时替换为正确的相对路径。
+// 渲染器把 HTML 存到 temp/html/luoluo-plugin/spire/battle/ 再打开，
+// 若用裸相对路径 img/ 会指向 temp 目录导致全部破图。
+const img = path => `{{_res_path}}/spire/img/${path}`
 
 let SpireRender = {
   // 战斗画面
