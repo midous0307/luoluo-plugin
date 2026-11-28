@@ -68,6 +68,31 @@ export const cfgSchema = {
       }
     }
   },
+  spire: {
+    title: '杀戮尖塔设置',
+    cfg: {
+      spireOfficialOnly: {
+        title: '仅限官方机器人',
+        key: '尖塔仅限官方机器人',
+        desc: '打开后 OneBot/ICQQ 等协议端无法进行尖塔游戏，只有带按钮的 QQ 官方机器人能玩；本地测试可临时关掉',
+        def: true
+      },
+      spireRecallOld: {
+        title: '撤回上一张画面',
+        key: '尖塔撤回旧画面',
+        desc: '每次操作后撤回上一条游戏画面，减少刷屏。官方只允许撤回 2 分钟内的消息，过期就留着',
+        def: true
+      },
+      spireOfficialMode: {
+        title: '官方机器人模式',
+        key: '尖塔官方模式',
+        desc: 'raw=图片+按钮，legacy=图片+文字，auto=自动判断。默认 auto',
+        def: 'auto',
+        type: 'str',
+        input: (s) => ['raw', 'legacy', 'auto'].includes(String(s)) ? String(s) : 'auto'
+      }
+    }
+  },
   system: {
     title: '运行设置',
     cfg: {

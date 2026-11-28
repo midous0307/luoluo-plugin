@@ -25,6 +25,17 @@ export const crazyCron = '0 0 10 * * 4'
 // 推送群名单：群主或管理员发命令开启时自动写入，关闭时自动移出，一般不用手动改
 export const crazyGroups = []
 
+/** 杀戮尖塔设置 **/
+
+// 仅限官方机器人游玩：OneBot/ICQQ 等协议端会被拦截，本地测试可临时改为 false
+export const spireOfficialOnly = true
+
+// 每次操作后撤回上一张游戏画面，减少刷屏（官方只允许撤 2 分钟内的消息）
+export const spireRecallOld = true
+
+// 官方机器人模式：raw=图片+按钮，legacy=图片+文字，auto=自动判断
+export const spireOfficialMode = 'auto'
+
 /** 运行设置 **/
 
 // 帮助图缩放，100 是原大小

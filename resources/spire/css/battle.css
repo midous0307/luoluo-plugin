@@ -1,0 +1,260 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  width: 1000px;
+  min-height: 620px;
+  font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  background: linear-gradient(180deg, #1a1410 0%, #2a1f18 55%, #14100c 100%);
+  color: #f0e6d2;
+  padding: 20px;
+  position: relative;
+}
+
+body::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: radial-gradient(circle at 50% 30%, rgba(120,80,40,0.25), transparent 60%);
+  pointer-events: none;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 10px 14px;
+  border-bottom: 2px solid #5a4030;
+  margin-bottom: 18px;
+}
+.title { font-size: 22px; font-weight: bold; color: #e8c37a; letter-spacing: 2px; }
+.title small { font-size: 13px; color: #a89478; margin-left: 10px; font-weight: normal; }
+.act-info { font-size: 15px; color: #c9b28c; }
+
+.main {
+  display: flex;
+  gap: 20px;
+  position: relative;
+  z-index: 1;
+}
+
+.enemies {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 30px;
+  padding-top: 20px;
+  flex-wrap: wrap;
+}
+.enemy {
+  width: 190px;
+  text-align: center;
+  border-radius: 10px;
+  padding: 4px;
+  transition: background 0.2s;
+}
+.enemy.target {
+  background: rgba(232, 176, 75, 0.14);
+  outline: 2px solid #e8b04b;
+  box-shadow: 0 0 16px rgba(232, 176, 75, 0.45);
+}
+.enemy.dead { opacity: 0.45; filter: grayscale(0.8); }
+.enemy-order {
+  font-size: 12px;
+  color: #d8b46a;
+  margin-bottom: 2px;
+  letter-spacing: 0.5px;
+}
+.enemy-img {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(0,0,0,0.6));
+}
+.enemy-img.dead { filter: grayscale(1) brightness(0.4); opacity: 0.5; }
+.enemy-name { font-size: 15px; margin: 8px 0 6px; color: #e8dcc4; }
+.hp-bar {
+  width: 100%; height: 20px;
+  background: #3a1a1a;
+  border: 2px solid #6a3a2a;
+  border-radius: 10px;
+  position: relative;
+  overflow: hidden;
+}
+.hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #a03030, #d04040);
+  transition: width 0.3s;
+}
+.hp-text {
+  position: absolute; top: 0; left: 0; right: 0;
+  font-size: 12px; line-height: 16px; text-align: center;
+  text-shadow: 0 1px 2px #000;
+}
+.intent {
+  margin-top: 8px;
+  padding: 5px 10px;
+  background: rgba(80,50,30,0.7);
+  border: 1px solid #7a5840;
+  border-radius: 6px;
+  font-size: 13px;
+  display: inline-block;
+}
+.intent.attack { color: #ff8a6a; }
+.intent.buff { color: #8ad4ff; }
+.block-badge {
+  display: inline-block;
+  background: #3a6a9a;
+  color: #fff;
+  border-radius: 10px;
+  padding: 2px 8px;
+  font-size: 12px;
+  margin-left: 6px;
+}
+.powers { font-size: 11px; color: #c9a878; margin-top: 4px; }
+
+.player-panel {
+  width: 250px;
+  background: rgba(30,22,16,0.85);
+  border: 2px solid #6a4a30;
+  border-radius: 10px;
+  padding: 14px;
+}
+.player-name { font-size: 17px; color: #e8c37a; margin-bottom: 10px; text-align: center; }
+.player-portrait {
+  width: 90px; height: 90px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.3);
+}
+.stat-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; }
+.stat-icon { width: 20px; text-align: center; }
+.energy-orb {
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd44a, #c8861a);
+  color: #3a2000;
+  font-weight: bold;
+  font-size: 15px;
+  line-height: 34px;
+  text-align: center;
+  box-shadow: 0 0 12px rgba(255,200,60,0.5);
+}
+.gold { color: #ffd44a; }
+
+.hand {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 10px;
+  flex-wrap: wrap;
+  position: relative;
+  z-index: 1;
+}
+.card {
+  width: 120px;
+  height: 168px;
+  background: linear-gradient(160deg, #4a3524, #2a2018);
+  border: 2px solid #8a6848;
+  border-radius: 10px;
+  padding: 8px;
+  position: relative;
+  box-shadow: 0 5px 12px rgba(0,0,0,0.6);
+}
+.card.attack { border-color: #a05040; }
+.card.skill { border-color: #5078a0; }
+.card.power { border-color: #9060a0; }
+.card-cost {
+  position: absolute;
+  top: -8px; left: -8px;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd44a, #c8861a);
+  color: #3a2000;
+  font-weight: bold;
+  font-size: 14px;
+  line-height: 28px;
+  text-align: center;
+  border: 2px solid #fff4c0;
+}
+.card-img {
+  width: 100%; height: 72px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: #1a1410;
+}
+.card-name { font-size: 12px; text-align: center; margin: 5px 0 3px; color: #f0e0c0; }
+.card-desc { font-size: 10px; line-height: 1.35; color: #c5b498; text-align: center; }
+.card-idx {
+  position: absolute;
+  bottom: 4px; right: 6px;
+  font-size: 10px;
+  color: #8a7858;
+}
+
+.footer {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid #4a3828;
+  font-size: 12px;
+  color: #9a8468;
+  display: flex;
+  justify-content: space-between;
+}
+.log-line { margin-bottom: 3px; }
+
+/* 地图 */
+.map-container {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 14px;
+  padding: 30px 20px;
+  align-items: center;
+  min-height: 420px;
+}
+.map-row { display: flex; gap: 60px; justify-content: center; }
+.map-node {
+  width: 80px; height: 80px;
+  border-radius: 12px;
+  background: rgba(60,44,30,0.8);
+  border: 2px solid #5a4030;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  position: relative;
+}
+.map-node.current {
+  border-color: #e8c37a;
+  box-shadow: 0 0 16px rgba(232,195,122,0.6);
+  background: rgba(90,66,40,0.9);
+}
+.map-node.visited { opacity: 0.4; }
+.node-label { font-size: 11px; color: #b8a084; margin-top: 4px; }
+
+/* 事件/结算 */
+.event-body {
+  max-width: 700px;
+  margin: 60px auto;
+  background: rgba(30,22,16,0.85);
+  border: 2px solid #6a4a30;
+  border-radius: 12px;
+  padding: 40px;
+  text-align: center;
+}
+.event-desc { font-size: 16px; line-height: 1.8; color: #d8c8a8; margin-bottom: 30px; }
+.choices { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.choice {
+  padding: 12px 24px;
+  background: rgba(80,58,38,0.8);
+  border: 1px solid #8a6848;
+  border-radius: 8px;
+  font-size: 15px;
+  min-width: 300px;
+}
+.card.sold { filter: grayscale(1) brightness(0.5); }

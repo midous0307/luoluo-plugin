@@ -1,13 +1,26 @@
 # luoluo-plugin（落落插件）
 
-一个自用的小插件，仅支持TRSS-Yunzai。包含早晚安、疯狂星期四、21 点小游戏、等功能。
+一个自用的小插件，仅支持 TRSS-Yunzai。包含早晚安、疯狂星期四、历史上的今天、今日新闻、讲个笑话、21 点、杀戮尖塔爬塔游戏等功能。
 
 ## 安装
 
-在TRSS-Yunzai的根目录下执行以下命令：
+在 TRSS-Yunzai 的根目录下执行以下命令：
 ```bash
 git clone https://github.com/midous0307/luoluo-plugin.git ./plugins/luoluo-plugin
 ```
+
+### 依赖
+
+插件用到的依赖均由 TRSS-Yunzai 主项目自带
+
+**正常安装无需额外装依赖**。
+
+若确实遇到缺包（例如主项目裁剪过依赖），可用 pnpm 的 workspace 过滤命令只装本插件的依赖，在 TRSS-Yunzai 根目录执行：
+
+```bash
+pnpm install --filter=luoluo-plugin --ignore-scripts
+```
+
 
 ## 目前已有的功能
 
@@ -46,6 +59,36 @@ git clone https://github.com/midous0307/luoluo-plugin.git ./plugins/luoluo-plugi
 | `叫牌` | 要一张牌，可连续叫 |
 | `停牌` | 收手，双方都停牌后比大小 |
 
+### 杀戮尖塔爬塔游戏
+
+基于《杀戮尖塔2》真实卡牌、角色、敌人数据的群内爬塔游戏，支持单人与多人，渲染成图片发到群里。QQ 官方机器人（TRSS 适配器）下可直接点击画面下方的按钮操作。
+
+| 命令 | 说明 |
+| --- | --- |
+| `#尖塔单人 [角色]` | 单人开局，角色可选 Ironclad / Silent / Defect |
+| `#尖塔组队` / `#尖塔加入 [角色]` / `#尖塔开始` | 多人房间，2～4 人，房主开始 |
+| `#尖塔出牌 <序号> [目标序号]` | 出牌，或点按钮；多敌人时可临时指定目标 |
+| `#尖塔目标 <序号>` | 切换当前锁定的攻击目标，画面上会高亮 |
+| `#尖塔结束回合` | 结束回合 |
+| `#尖塔选牌 <序号>` / `#尖塔节点 <节点ID>` | 选奖励 / 选地图路线 |
+| `#尖塔状态` / `#尖塔数据` / `#尖塔帮助` / `#尖塔结束` | 查看状态 / 数值版本 / 帮助 / 结束对局 |
+
+配置（`config/config.js`）：
+- `spireOfficialOnly`：默认 `true`，尖塔只允许 QQ 官方机器人游玩，OneBot/ICQQ 等协议端会被拦截。本地用无头 QQ 测试时临时改成 `false`。
+- `spireOfficialMode`：`raw`（图片+按钮）、`legacy`（图片+文字）、`auto`（自动判断）。
+
+普通战斗会刷 1～2 只敌人，精英和 Boss 为单只。多敌人时画面下方会出现目标按钮，出牌默认打当前锁定的目标；锁定目标倒下后自动切到下一只。群体攻击卡不受目标影响。
+
+**刷屏控制**：官方 raw 模式下，游戏画面和按钮会合成**同一条消息**；每次操作后按 `spireRecallOld` 撤回上一条画面，群里始终只留最新一屏。官方只允许撤回 2 分钟内的消息，过期就自然留着，不会报错。
+
+**数值更新**：`games/spire/data/*_generated.js` 是从公开图鉴生成的**快照**，不是实时联网。官方调整数值后，维护者执行：
+
+```bash
+python tools/refresh_spire_data.py
+```
+
+脚本会拉取最新数据、重新生成卡牌/遗物/敌人数据和 `meta.js`、补下缺失图片，并把描述解析异常写进 `tools/parse_warnings.txt`。确认无误后提交 git，群内 `#落落更新` 即可生效。想只看当前版本，发 `#尖塔数据`。加 `--no-images` 可跳过图片下载。
+
 
 ### 管理
 
@@ -56,6 +99,11 @@ git clone https://github.com/midous0307/luoluo-plugin.git ./plugins/luoluo-plugi
 | `#落落更新` | 更新插件 |
 | `#落落强制更新` | 强制更新插件 |
 | `#落落更新日志` | 查看最近 20 条提交记录 |
+
+## 版本与许可
+
+本项目使用 GPL-3.0 许可证。
+杀戮尖塔爬塔游戏为娱乐、测试性质的同人实现，卡牌/角色/敌人名称与素材来自公开图鉴（[TuTouPower/sts2-wiki](https://github.com/TuTouPower/sts2-wiki)，图片源自游民星空 STS2 图鉴 CDN），仅用于本地与非商业用途。
 
 ## 本项目中的部分代码参考以下项目：
 

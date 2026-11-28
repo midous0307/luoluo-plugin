@@ -7,7 +7,7 @@ export default async function (path, params, cfg) {
     console.log('未找到e.runtime，请升级至最新版Yunzai')
   }
   return e.runtime.render('luoluo-plugin', path, params, {
-    retType: cfg.retMsgId ? 'msgId' : 'default',
+    retType: cfg.retBase64 ? 'base64' : (cfg.retMsgId ? 'msgId' : 'default'),
     beforeRender ({ data }) {
       let resPath = data.pluResPath
       const layoutPath = process.cwd() + '/plugins/luoluo-plugin/resources/common/layout/'
