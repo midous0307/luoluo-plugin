@@ -1,0 +1,22 @@
+{
+  "name": "luoluo-plugin",
+  "version": "1.0.0",
+  "description": "落落插件：早安/晚安问候、睡眠记录与疯狂星期四文案",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YLBmidous/luoluo-plugin.git"
+  },
+  "keywords": [
+    "Yunzai-Bot",
+    "luoluo-plugin"
+  ],
+  "author": "YLBmidous",
+  "license": "",
+  "dependencies": {
+  }
+}
