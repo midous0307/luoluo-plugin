@@ -8,7 +8,6 @@ import heroes from '../games/spire/data/heroes.js'
 import cards from '../games/spire/data/cards_generated.js'
 import meta from '../games/spire/data/meta.js'
 import render from '../components/common-lib/render.js'
-import { segment } from 'oicq'
 import lodash from 'lodash'
 
 const PLUGIN = '落落插件'
@@ -77,10 +76,13 @@ async function sendScreen (e, run, html, buttons) {
     const oldIds = await Session.getScreenIds(gid)
     if (oldIds.length) await Platform.recall(e, oldIds)
     try {
-      const base64 = await render('spire/battle', { html, title }, { e, retBase64: true })
-      if (!base64) throw new Error('渲染未返回图片')
+      // runtime.render(retType:'base64') 返回的是 segment.image(...) 图片段对象，
+      // 不是裸 base64 字符串，不能再包一层 segment.image。
+      const imageSeg = await render('spire/battle', { html, title }, { e, retBase64: true })
+      if (!imageSeg || imageSeg.type !== 'image') throw new Error('渲染未返回图片段')
+      imageSeg.summary = title
       const chain = [
-        segment.image(base64, title),
+        imageSeg,
         { type: 'button', data: Platform.buildButtons(buttons) }
       ]
       const ret = await e.reply(chain)
@@ -473,5 +475,3 @@ export class spire extends plugin {
     return true
   }
 }
-
-export { Session }
