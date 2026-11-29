@@ -32,7 +32,17 @@ IMG_OUT = ROOT / 'resources' / 'spire' / 'img'
 CACHE = ROOT / 'tools' / '.cache'
 
 RAW_BASE = 'https://raw.githubusercontent.com/TuTouPower/sts2-wiki/main/data'
+# 药水数据在 spire-codex（TuTouPower 源无 potions.json）
+POTION_RAW = 'https://raw.githubusercontent.com/ptrlrd/spire-codex/main/data/zhs/potions.json'
 IMG_BASE = 'https://image.gamersky.com/webimg13/db/sts2wiki'
+# 敌人立绘来自 spire-codex 用 Spine 渲染的 512x512 PNG，按 enName 小写命名。
+# 游民星空 CDN（IMG_BASE）只有 13 张 boss 专属图，其余敌人会 404。
+CODEX_IMG_BASE = 'https://cdn.jsdelivr.net/gh/ptrlrd/spire-codex@main/backend/static/images/monsters'
+CODEX_POTION_BASE = 'https://cdn.jsdelivr.net/gh/ptrlrd/spire-codex@main/backend/static/images/potions'
+ENEMY_IMG_ALIAS = {'FAKE_MERCHANT_MONSTER': 'fake_merchant', 'LIVING_FOG': 'living_smog'}
+ENEMY_IMG_SPECIAL = {'MYSTERIOUS_KNIGHT': 'https://slaythespire.wiki.gg/images/StS2_Mysterious_Knight.png'}
+# 药水槽位上限（原作 3 格）
+POTION_SLOTS = 3
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36'}
 TIMEOUT = 25
 
@@ -70,9 +80,9 @@ def download(url, dest, binary=False):
     return False
 
 
-def load_json(name):
+def load_json(name, url=None):
     dest = CACHE / name
-    url = f'{RAW_BASE}/{name}'
+    url = url or f'{RAW_BASE}/{name}'
     print(f'[fetch] {name}')
     if not download(url, dest):
         if dest.exists():
@@ -237,6 +247,7 @@ def gen_enemies(enemies):
         en = e.get('enName')
         if not en:
             continue
+        img_name = en.lower()
         blood = e.get('blood') or '20-25'
         nums = re.findall(r'\d+', blood)
         hp = [int(nums[0]), int(nums[-1])] if len(nums) >= 2 else [20, 25]
@@ -272,11 +283,15 @@ def gen_enemies(enemies):
             f'  {js(en)}: {{',
             f'    name: {js(e.get("zhName"))}, nameEn: {js(en)},',
             f'    hp: {json.dumps(hp)}, act: {act}, type: {js(etype)},',
-            f'    img: {js("enemies/" + en.lower() + ".png")},',
+            f'    img: {js("enemies/" + img_name + ".png")},',
             f'    moves: {json.dumps(moves, ensure_ascii=False)}',
             '  },'
         ]
-        img_tasks.append((f'{IMG_BASE}/boss/{urllib.parse.quote(en)}.png', IMG_OUT / 'enemies' / f'{en.lower()}.png'))
+        if en in ENEMY_IMG_SPECIAL:
+            img_url = ENEMY_IMG_SPECIAL[en]
+        else:
+            img_url = f'{CODEX_IMG_BASE}/{ENEMY_IMG_ALIAS.get(en, img_name)}.png'
+        img_tasks.append((img_url, IMG_OUT / 'enemies' / f'{img_name}.png'))
         count += 1
     out += ['}', '', 'export default enemies', '',
             'export function getEnemy (id) { return enemies[id] || null }',
@@ -285,6 +300,99 @@ def gen_enemies(enemies):
             '}']
     (DATA_OUT / 'enemies_generated.js').write_text('\n'.join(out), encoding='utf-8')
     print(f'[gen] enemies={count}')
+    return count, img_tasks
+
+
+# ---------- 药水 ----------
+RARITY_CN = {'Common': 'common', 'Uncommon': 'uncommon', 'Rare': 'rare', 'Event': 'event', 'Token': 'token'}
+
+
+def parse_potion_effect(p):
+    """从药水描述里解析出可执行的简化效果；解析不出时返回通用 effect。"""
+    desc = (p.get('zhDescription') or p.get('description') or '')
+    plain = re.sub(r'\[/?[a-z]+\]', '', desc)  # 去掉 [green][/green] 之类标记
+    eff = {'type': 'special'}
+
+    # 回血：回复 N 点生命 / 回复你 N% 最大生命
+    m = re.search(r'回复.{0,8}?(\d+)%?', plain)
+    heal = None
+    if m:
+        n = int(m.group(1))
+        if '%' in plain[m.start():m.end()]:
+            heal = ('pct', n)
+        elif n <= 100:
+            heal = ('flat', n)
+    if heal and ('生命' in plain or 'HP' in plain.upper()):
+        eff = {'type': 'heal', 'heal': heal[1], 'healPct': heal[0] == 'pct'}
+
+    # 格挡
+    m = re.search(r'获得\s*(\d+)\s*点?格挡', plain)
+    if m:
+        eff = {'type': 'block', 'block': int(m.group(1))}
+
+    # 抽牌
+    m = re.search(r'抽\s*(\d+)\s*张牌', plain)
+    if m:
+        eff = {'type': 'draw', 'draw': int(m.group(1))}
+
+    # 能量
+    m = re.search(r'获得\s*(\d+)\s*点能量', plain)
+    if m:
+        eff = {'type': 'energy', 'energy': int(m.group(1))}
+
+    # 对敌人造成伤害（造成 N 点伤害）
+    m = re.search(r'造成\s*(\d+)\s*点伤害', plain)
+    if m:
+        eff = {'type': 'damage', 'damage': int(m.group(1))}
+
+    # 力量/敏捷/集中
+    for key, cn in [('strength', '力量'), ('dexterity', '敏捷'), ('focus', '集中')]:
+        m = re.search(rf'获得\s*(\d+)\s*点{cn}', plain)
+        if m:
+            eff = {'type': 'power', 'power': key, 'amount': int(m.group(1))}
+            break
+
+    # 中毒 / 易伤 / 虚弱（给敌人）
+    for key, cn in [('poison', '中毒'), ('vulnerable', '易伤'), ('weak', '虚弱')]:
+        m = re.search(rf'赋予.{0,6}?(\d+)\s*层{cn}', plain)
+        if m:
+            eff = {'type': key, key: int(m.group(1))}
+            break
+
+    return eff
+
+
+def gen_potions(potions_data):
+    out = ['// 杀戮尖塔2 真实药水数据（自动生成，请勿手改）',
+           '// 来源：StS2 图鉴（potions.json），刷新命令：python tools/refresh_spire_data.py',
+           '// 药水槽位上限（原作 3 格）',
+           f'const POTION_SLOTS = {POTION_SLOTS}', '', 'const potions = {']
+    img_tasks = []
+    count = 0
+    for p in potions_data:
+        pid = p.get('id')
+        if not pid:
+            continue
+        img_file = p.get('imageFile') or ('potions/' + pid.lower() + '.png')
+        img_name = Path(img_file).name.replace('.webp', '.png')
+        desc = (p.get('zhDescription') or p.get('description') or '').strip()
+        eff = parse_potion_effect(p)
+        out += [
+            f'  {js(pid)}: {{',
+            f'    name: {js(p.get("zhName") or p.get("name"))}, nameEn: {js(pid)},',
+            f'    img: {js("potions/" + img_name)},',
+            f'    desc: {js(desc)},',
+            f'    rarity: {js(RARITY_CN.get(p.get("rarity"), "common"))},',
+            f'    effect: {json.dumps(eff, ensure_ascii=False)}',
+            '  },'
+        ]
+        # 图片源：spire-codex 静态目录（webp），下载后按 png 名保存
+        img_tasks.append((f'{CODEX_POTION_BASE}/{urllib.parse.quote(img_name.replace(".png", ".webp"))}',
+                          IMG_OUT / 'potions' / img_name))
+        count += 1
+    out += ['}', '', 'export { POTION_SLOTS }', 'export default potions', '']
+    (DATA_OUT / 'potions_generated.js').write_text('\n'.join(out), encoding='utf-8')
+    print(f'[gen] potions={count}')
     return count, img_tasks
 
 
@@ -331,10 +439,12 @@ def main():
     cards = load_json('cards.json')
     relics = load_json('relics.json')
     enemies = load_json('enemies.json')
+    potions_data = load_json('potions.json', POTION_RAW)
 
     n_cards, img1 = gen_cards(cards)
     n_relics, img2 = gen_relics(relics)
     n_enemies, img3 = gen_enemies(enemies)
+    n_potions, img4 = gen_potions(potions_data)
 
     now = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S UTC+8')
     meta = [
@@ -343,7 +453,7 @@ def main():
         f"  source: 'TuTouPower/sts2-wiki',",
         f'  sourceCommit: {js(commit or "unknown")},',
         f'  generatedAt: {js(now)},',
-        f'  cards: {n_cards}, relics: {n_relics}, enemies: {n_enemies}',
+        f'  cards: {n_cards}, relics: {n_relics}, enemies: {n_enemies}, potions: {n_potions}',
         '}',
         '',
         'export default meta'
@@ -353,11 +463,11 @@ def main():
     if '--no-images' in sys.argv:
         print('[images] 指定了 --no-images，跳过图片下载')
     else:
-        fetch_images(img1 + img2 + img3)
+        fetch_images(img1 + img2 + img3 + img4)
 
     warn_file = ROOT / 'tools' / 'parse_warnings.txt'
     warn_file.write_text('\n'.join(warnings) if warnings else '无解析警告\n', encoding='utf-8')
-    print(f'[meta] commit={commit or "unknown"} cards={n_cards} relics={n_relics} enemies={n_enemies}')
+    print(f'[meta] commit={commit or "unknown"} cards={n_cards} relics={n_relics} enemies={n_enemies} potions={n_potions}')
     print(f'[warn] {len(warnings)} 条解析警告 → tools/parse_warnings.txt')
     print('[done] 数据刷新完成。改动数据文件后记得提交 git。')
 

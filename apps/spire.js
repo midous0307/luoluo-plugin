@@ -134,6 +134,14 @@ function battleButtons (run) {
     })
   })
   if (row.length) rows.push(row)
+  // 药水按钮（有药水才显示，点一下喝掉；目标类药水用当前锁定目标）
+  if (p.potions.length) {
+    rows.push(p.potions.map((id, i) => ({
+      label: `🧪${i + 1}.${Engine.potions[id]?.name || '药水'}`,
+      data: Platform.cmdData(run, `药水 ${i + 1} ${run.battle.targetIdx + 1}`),
+      permission: 2
+    })))
+  }
   rows.push([
     { label: '结束回合', data: Platform.cmdData(run, '结束回合'), permission: 2 },
     { label: '查看状态', data: Platform.cmdData(run, '状态'), permission: 2 }
@@ -185,7 +193,11 @@ async function showCurrent (e, run) {
       break
     case 'shop':
       html = SpireRender.shop(run)
-      buttons = [run.shop.cards.map((item, i) => ({ label: `买牌${i + 1} 💰${item.price}`, data: Platform.cmdData(run, `购买 卡牌 ${i + 1}`), permission: 2 })), [{ label: '离开商店', data: Platform.cmdData(run, '离开'), permission: 2 }]]
+      buttons = [
+        run.shop.cards.map((item, i) => ({ label: `买牌${i + 1} 💰${item.price}`, data: Platform.cmdData(run, `购买 卡牌 ${i + 1}`), permission: 2 })),
+        (run.shop.potions || []).map((item, i) => ({ label: `🧪${Engine.potions[item.id]?.name || '药水'} 💰${item.price}`, data: Platform.cmdData(run, `购买 药水 ${i + 1}`), permission: 2 })),
+        [{ label: '离开商店', data: Platform.cmdData(run, '离开'), permission: 2 }]
+      ].filter(row => row.length)
       break
     case 'victory':
     case 'over':
@@ -211,10 +223,11 @@ async function sendHelp (e) {
 #尖塔开始 — 房主开始多人游戏
 #尖塔出牌 <序号> [目标序号] — 出牌（或点按钮）；多敌人时可临时指定目标
 #尖塔目标 <序号> — 切换当前锁定的攻击目标
+#尖塔药水 <序号> [目标序号] — 喝药水（不耗能量，最多带 3 瓶）
 #尖塔结束回合 — 结束回合
 #尖塔选牌 <序号> — 选择奖励
 #尖塔节点 <节点ID> — 选择地图路线
-#尖塔状态 — 查看当前状态
+#尖塔状态 — 查看当前状态（含药水栏）
 #尖塔数据 — 查看当前数值快照版本
 #尖塔帮助 — 本帮助
 #尖塔结束 — 结束当前对局
@@ -314,7 +327,12 @@ async function handleStatus (e) {
   const gid = Platform.getGroupId(e)
   const run = await Session.get(gid)
   if (!run) { await e.reply('[尖塔] 当前没有对局'); return }
-  const lines = run.players.map(p => `${p.name} ❤️${p.hp}/${p.maxHp} 💰${p.gold} 牌组${p.deck.length} 遗物${p.relics.length}`)
+  const lines = run.players.map(p => {
+    const potionText = p.potions.length
+      ? p.potions.map((id, i) => `[${i + 1}]${Engine.potions[id]?.name || id}`).join(' ')
+      : '（空）'
+    return `${p.name} ❤️${p.hp}/${p.maxHp} 💰${p.gold} 牌组${p.deck.length} 遗物${p.relics.length}\n　药水(${p.potions.length}/${Engine.POTION_SLOTS})：${potionText}`
+  })
   const msg = `【尖塔状态】\n第${run.act}幕 第${run.floor}层 · ${run.phase}\n${lines.join('\n')}`
   await e.reply(msg)
 }
@@ -325,7 +343,7 @@ async function handleData (e) {
 来源：${meta.source}
 版本：${meta.sourceCommit}
 生成：${meta.generatedAt}
-卡牌 ${meta.cards} · 遗物 ${meta.relics} · 敌人 ${meta.enemies}
+卡牌 ${meta.cards} · 遗物 ${meta.relics} · 敌人 ${meta.enemies} · 药水 ${meta.potions || 0}
 数值随官方调整更新，由维护者刷新数据后推送。`
   await e.reply(msg)
 }
@@ -396,6 +414,19 @@ async function handleCommand (e, cmd, arg) {
         ret = Engine.endTurn(run, pIdx)
         break
       }
+      case '药水': {
+        // 语法：药水 <药水序号> [目标序号]。不填目标用当前锁定目标
+        const parts = String(arg || '').trim().split(/\s+/)
+        const idx = Number(parts[0]) - 1
+        const targetIdx = parts.length > 1 && parts[1] !== '' ? Number(parts[1]) - 1 : null
+        const pIdx = run.mode === 'coop' ? run.currentPlayerIdx : 0
+        if (run.mode === 'coop' && run.players[pIdx] && run.players[pIdx].userId !== uid) {
+          await e.reply('[尖塔] 还没轮到你')
+          return
+        }
+        ret = Engine.usePotion(run, pIdx, idx, targetIdx)
+        break
+      }
       case '节点': {
         ret = Engine.enterNode(run, arg)
         break
@@ -463,7 +494,7 @@ export class spire extends plugin {
   async handle (e) {
     if (!Platform.canPlay(e)) return rejectProtocol(e)
     const rest = String(e.msg || '').replace(/^#尖塔/, '').trim()
-    const known = ['结束回合', '单人', '组队', '加入', '开始', '状态', '数据', '结束', '出牌', '目标', '节点', '选牌', '跳过', '事件', '休息', '购买', '离开']
+    const known = ['结束回合', '单人', '组队', '加入', '开始', '状态', '数据', '结束', '出牌', '目标', '药水', '节点', '选牌', '跳过', '事件', '休息', '购买', '离开']
     let cmd = '状态'
     let arg = ''
     for (const k of known) {

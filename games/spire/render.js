@@ -2,12 +2,15 @@
 import cards from './data/cards_generated.js'
 import heroes from './data/heroes.js'
 import relics from './data/relics_generated.js'
+import potions from './data/potions_generated.js'
 import Engine from './engine.js'
 
 // 图片路径必须用 {{_res_path}} 让 art-template 在渲染时替换为正确的相对路径。
 // 渲染器把 HTML 存到 temp/html/luoluo-plugin/spire/battle/ 再打开，
 // 若用裸相对路径 img/ 会指向 temp 目录导致全部破图。
 const img = path => `{{_res_path}}/spire/img/${path}`
+// StS2 真实 UI 素材（resources/spire/img/ui/）
+const ui = name => `{{_res_path}}/spire/img/ui/${name}`
 
 let SpireRender = {
   // 战斗画面（横屏，贴近原作布局）
@@ -15,12 +18,23 @@ let SpireRender = {
     const p = run.players[run.currentPlayerIdx] || run.players[0]
     const hero = heroes[p.heroId]
 
-    // 状态图标（力量/敏捷/虚弱等）
-    const powerIcons = { strength: '💪', dexterity: '🍃', weak: '💧', vulnerable: '💔', poison: '☠️', focus: '🔮', orbSlots: '⚙️', noxiousFumes: '🌫️' }
-    const playerPowers = Object.entries(p.powers || {})
+    // 状态图标：StS2 真实素材
+    const powerIcons = {
+      strength: 'status_strength.png', dexterity: 'status_dexterity.png',
+      weak: 'status_weak.png', vulnerable: 'status_vulnerable.png',
+      poison: 'status_poison.png', focus: 'status_focus.png',
+      frail: 'status_frail.png', regen: 'status_regen.png',
+      thorns: 'status_thorns.png', artifact: 'status_artifact.png',
+      ritual: 'status_ritual.png'
+    }
+    const powerHtml = (powers = {}) => Object.entries(powers)
       .filter(([, v]) => v > 0)
-      .map(([k, v]) => `<span class="pw" title="${Engine.POWER_NAMES[k] || k}">${powerIcons[k] || '✦'}${v}</span>`)
+      .map(([k, v]) => {
+        const icon = powerIcons[k]
+        return `<span class="pw" title="${Engine.POWER_NAMES[k] || k}">${icon ? `<img src="${ui(icon)}" alt="${k}">` : '✦'}${v}</span>`
+      })
       .join('')
+    const playerPowers = powerHtml(p.powers)
 
     // 顶部遗物条
     const relicHtml = p.relics.map(r => {
@@ -31,19 +45,16 @@ let SpireRender = {
     // 敌人：立绘 + 头顶意图 + 血条 + 状态
     const enemiesHtml = run.battle.enemies.map(e => {
       const intent = e.intent || {}
-      let intentIcon = '❓', intentVal = '', intentLabel = intent.name || ''
+      let intentIcon = ui('intent_unknown.png'), intentVal = '', intentLabel = intent.name || ''
       if (intent.damage) {
-        intentIcon = '⚔️'
+        intentIcon = ui('intent_attack.png')
         intentVal = intent.damage + (intent.times > 1 ? `×${intent.times}` : '')
       } else if (intent.block) {
-        intentIcon = '🛡️'; intentVal = intent.block; intentLabel = '防御'
+        intentIcon = ui('intent_defend.png'); intentVal = intent.block; intentLabel = '防御'
       } else if (intent.strength) {
-        intentIcon = '💪'; intentVal = intent.strength; intentLabel = '强化'
+        intentIcon = ui('intent_buff.png'); intentVal = intent.strength; intentLabel = '强化'
       }
-      const ePowers = Object.entries(e.powers || {})
-        .filter(([, v]) => v > 0)
-        .map(([k, v]) => `<span class="pw" title="${Engine.POWER_NAMES[k] || k}">${powerIcons[k] || '✦'}${v}</span>`)
-        .join('')
+      const ePowers = powerHtml(e.powers)
       const isTarget = e.alive && e.idx === run.battle.targetIdx
       return `
         <div class="enemy ${isTarget ? 'target' : ''} ${e.alive ? '' : 'dead'}" data-idx="${e.idx}">
@@ -55,7 +66,7 @@ let SpireRender = {
             ${e.block > 0 ? `<span class="block-badge">🛡${e.block}</span>` : ''}
           </div>
           <div class="intent ${intent.damage ? 'attack' : 'buff'}">
-            <span class="intent-icon">${intentIcon}</span>
+            <img class="intent-icon" src="${intentIcon}" alt="意图">
             <span class="intent-val">${intentVal}</span>
             <span class="intent-label">${intentLabel}</span>
           </div>
@@ -84,6 +95,18 @@ let SpireRender = {
         </div>`
     }).join('')
 
+    // 左下角药水栏（最多 3 格，模仿原作）
+    const potionHtml = Array.from({ length: Engine.POTION_SLOTS }, (_, i) => {
+      const id = p.potions[i]
+      if (!id) return `<div class="potion-slot empty"><span class="potion-idx">${i + 1}</span></div>`
+      const pot = potions[id]
+      if (!pot) return `<div class="potion-slot empty"><span class="potion-idx">${i + 1}</span></div>`
+      return `<div class="potion-slot" title="${pot.name}：${pot.desc}">
+        <img src="${img(pot.img)}" alt="${pot.name}">
+        <span class="potion-idx">${i + 1}</span>
+      </div>`
+    }).join('')
+
     const logTail = (run.battle.log || []).slice(-2).join('　·　')
 
     return `
@@ -100,17 +123,16 @@ let SpireRender = {
             <span class="floor">第${run.act}幕 · ${run.floor}层 · 回合${run.battle.round + 1}</span>
           </div>
           <div class="top-right">
-            <span class="gold">🪙 ${p.gold}</span>
-            <span class="deck-count">🂠 ${p.drawPile.length}</span>
+            <span class="gold"><img src="${ui('gold_icon.png')}" alt="金币"> ${p.gold}</span>
+            <span class="deck-count"><img src="${ui('draw_pile.png')}" alt="牌堆"> ${p.drawPile.length}</span>
             <span class="relics">${relicHtml}</span>
           </div>
         </div>
 
-        <!-- 中部战斗场景 -->
+        <!-- 中部战斗场景（真实 StS2 背景素材） -->
         <div class="arena">
-          <div class="arena-bg"></div>
-          <div class="pillar p1"></div><div class="pillar p2"></div><div class="pillar p3"></div>
-          <div class="torch t1"></div><div class="torch t2"></div>
+          <div class="arena-bg" style="background-image:url('${ui('main_menu_bg.png')}')"></div>
+          <div class="arena-floor" style="background-image:url('${ui('battle_bg.png')}')"></div>
 
           <div class="player-side">
             <img class="player-sprite" src="${img(hero.img)}" alt="${p.name}">
@@ -119,6 +141,7 @@ let SpireRender = {
               <div class="hp-num">${p.hp}/${p.maxHp}</div>
             </div>
             <div class="unit-name">${p.name}</div>
+            <div class="potion-bar">${potionHtml}</div>
           </div>
 
           <div class="enemy-side">${enemiesHtml}</div>
@@ -126,7 +149,7 @@ let SpireRender = {
 
         <!-- 底部手牌区 -->
         <div class="bottom">
-          <div class="energy-orb"><span>${p.energy}</span><small>/${p.maxEnergy}</small></div>
+          <div class="energy-orb" style="background-image:url('${ui(p.heroId === 'Silent' ? 'energy_orb_silent.png' : p.heroId === 'Defect' ? 'energy_orb_defect.png' : 'energy_orb_ironclad_layer1.png')}')"><span>${p.energy}</span><small>/${p.maxEnergy}</small></div>
           <div class="hand-fan">${handHtml || '<div class="empty-hand">手牌已空</div>'}</div>
           <div class="end-turn"><span>结束第 ${run.battle.round + 1} 回合</span><small>#尖塔结束回合</small></div>
         </div>
@@ -225,10 +248,21 @@ let SpireRender = {
         <div class="card-idx">${sold ? '已售' : `💰${item.price}`}</div>
       </div>`
     }).join('')
+    const potionsHtml = (run.shop.potions || []).map((item, i) => {
+      const pot = potions[item.id]
+      if (!pot) return ''
+      const sold = run.shop.purchased.includes(`potions_${i}`)
+      return `<div class="shop-potion ${sold ? 'sold' : ''}" title="${pot.desc}">
+        <img src="${img(pot.img)}" alt="${pot.name}">
+        <div class="sp-name">${pot.name}</div>
+        <div class="sp-price">${sold ? '已售' : `💰${item.price}`}</div>
+      </div>`
+    }).join('')
     return `
       <div class="header"><div class="title">商店</div><div class="act-info">💰 ${p.gold}</div></div>
       <div class="hand">${cardsHtml}</div>
-      <div class="footer"><div>购买：#尖塔购买 卡牌 序号</div><div>#尖塔离开 离开商店</div></div>`
+      <div class="shop-potions"><span class="sp-label">药水：</span>${potionsHtml}</div>
+      <div class="footer"><div>购买：#尖塔购买 卡牌/药水 序号</div><div>#尖塔离开 离开商店</div></div>`
   },
 
   // 结算画面

@@ -5,6 +5,7 @@ import cards from './data/cards_generated.js'
 import enemies from './data/enemies_generated.js'
 import relics from './data/relics_generated.js'
 import events from './data/events.js'
+import potions, { POTION_SLOTS } from './data/potions_generated.js'
 import lodash from 'lodash'
 
 const ACTS = 3
@@ -25,6 +26,8 @@ const POWER_NAMES = {
 
 let Engine = {
   POWER_NAMES,
+  potions,
+  POTION_SLOTS,
 
   // 创建一局新游戏
   createRun (mode, ownerId, heroId, playerList = []) {
@@ -405,6 +408,77 @@ let Engine = {
     return dmg
   },
 
+  // 随机获得一瓶药水（槽位满时返回 null）
+  randomPotion (run) {
+    const p = run.players[0]
+    if (p.potions.length >= POTION_SLOTS) return null
+    const owned = run.players.flatMap(pl => pl.potions)
+    const pool = Object.keys(potions).filter(id => !owned.includes(id))
+    if (!pool.length) return null
+    return lodash.sample(pool)
+  },
+
+  grantPotion (run, potionId) {
+    const p = run.players[0]
+    if (!potionId || !potions[potionId]) return { ok: false, msg: '未知药水' }
+    if (p.potions.length >= POTION_SLOTS) return { ok: false, msg: '药水栏已满（最多 3 瓶）' }
+    p.potions.push(potionId)
+    Engine.appendLog(run, `${p.name} 获得药水：${potions[potionId].name}`)
+    return { ok: true }
+  },
+
+  // 使用药水（战斗中或地图阶段均可；不消耗能量）
+  usePotion (run, playerIdx, potionIdx, targetIdx) {
+    if (!['battle', 'map', 'reward', 'rest', 'shop', 'event'].includes(run.phase)) {
+      return { ok: false, msg: '当前不能使用药水' }
+    }
+    const p = run.players[playerIdx]
+    if (!p || !p.alive) return { ok: false, msg: '玩家已倒下' }
+    if (run.mode === 'coop' && run.currentPlayerIdx !== playerIdx) {
+      return { ok: false, msg: '还没轮到你' }
+    }
+    const potionId = p.potions[potionIdx]
+    if (!potionId) return { ok: false, msg: '没有这瓶药水，用 #尖塔状态 查看药水栏' }
+    const potion = potions[potionId]
+    if (!potion) return { ok: false, msg: '未知药水' }
+    const eff = potion.effect || {}
+
+    // 战斗目标类效果必须在战斗中
+    const needTarget = eff.damage || eff.weak || eff.vulnerable || eff.poison
+    let target = null
+    if (needTarget) {
+      if (run.phase !== 'battle' || !run.battle) return { ok: false, msg: '这瓶药水只能在战斗中使用' }
+      if (targetIdx === undefined || targetIdx === null) targetIdx = run.battle.targetIdx
+      target = run.battle.enemies[targetIdx]
+      if (!target || !target.alive) return { ok: false, msg: '目标已倒下，请先 #尖塔目标 <序号>' }
+    }
+
+    // 消耗药水
+    p.potions.splice(potionIdx, 1)
+
+    if (eff.damage) Engine.dealDamage(run, p, target.idx, { damage: eff.damage })
+    if (eff.heal) {
+      const amount = eff.healPct ? Math.ceil(p.maxHp * eff.heal / 100) : eff.heal
+      p.hp = Math.min(p.maxHp, p.hp + amount)
+    }
+    if (eff.block) p.block += eff.block
+    if (eff.energy) p.energy += eff.energy
+    if (eff.draw && run.battle) Engine.drawCards(p, eff.draw)
+    if (eff.power) p.powers[eff.power] = (p.powers[eff.power] || 0) + eff.amount
+    if (eff.weak && target) target.powers.weak = (target.powers.weak || 0) + eff.weak
+    if (eff.vulnerable && target) target.powers.vulnerable = (target.powers.vulnerable || 0) + eff.vulnerable
+    if (eff.poison && target) target.powers.poison = (target.powers.poison || 0) + eff.poison
+
+    Engine.appendLog(run, `${p.name} 使用 ${potion.name}`)
+    if (run.phase === 'battle' && run.battle) {
+      Engine.currentTarget(run)
+      Engine.checkBattleEnd(run)
+    }
+    run.step++
+    run.updatedAt = Date.now()
+    return { ok: true, msg: `使用 ${potion.name}` }
+  },
+
   // 结束回合
   endTurn (run, playerIdx) {
     if (run.phase !== 'battle') return { ok: false, msg: '当前不在战斗中' }
@@ -533,16 +607,25 @@ let Engine = {
           }
         }
       }
+      // 药水掉落：原作普通战斗约 40% 概率，精英/Boss 必掉
+      let potionDrop = null
+      const dropChance = run.battle.type === 'battle' ? 0.4 : 1
+      if (Math.random() < dropChance) {
+        potionDrop = Engine.randomPotion(run)
+        if (potionDrop) Engine.grantPotion(run, potionDrop)
+      }
       run.reward = {
         type: run.battle.type,
         gold: run.battle.type === 'boss' ? 100 : (run.battle.type === 'elite' ? 40 : 20),
         cards: Engine.randomRewardCards(run),
         relic: run.battle.type !== 'battle' ? Engine.randomRelic(run) : null,
+        potion: potionDrop,
         picked: false
       }
       run.phase = 'reward'
       run.battle = null
       Engine.appendLog(run, '战斗胜利！')
+      if (potionDrop) Engine.appendLog(run, `获得药水：${potions[potionDrop].name}`)
     } else if (!anyPlayerAlive) {
       run.phase = 'over'
       run.result = 'defeat'
@@ -565,9 +648,11 @@ let Engine = {
   },
 
   generateShop (run) {
+    const potionPool = lodash.sampleSize(Object.keys(potions), 2)
     return {
       cards: Engine.randomRewardCards(run).map(id => ({ id, price: lodash.random(50, 120) })),
       relics: [Engine.randomRelic(run)].filter(Boolean).map(id => ({ id, price: lodash.random(120, 200) })),
+      potions: potionPool.map(id => ({ id, price: lodash.random(40, 90) })),
       purchased: []
     }
   },
@@ -651,9 +736,11 @@ let Engine = {
         if (c) p.deck.push(c)
         break
       }
-      case 'potion':
-        p.potions.push('Fire Potion')
+      case 'potion': {
+        const got = Engine.randomPotion(run)
+        if (got) Engine.grantPotion(run, got)
         break
+      }
       case 'randomGold':
         p.gold += lodash.random(20, 100)
         break
@@ -683,6 +770,10 @@ let Engine = {
     p.gold -= item.price
     if (category === 'cards') p.deck.push(item.id)
     if (category === 'relics') p.relics.push(item.id)
+    if (category === 'potions') {
+      const g = Engine.grantPotion(run, item.id)
+      if (!g.ok) return g
+    }
     run.shop.purchased.push(`${category}_${index}`)
     return { ok: true }
   },
