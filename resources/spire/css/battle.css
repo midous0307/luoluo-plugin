@@ -2,13 +2,20 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
-body {
+html, body {
   width: 1280px;
   height: 720px;
   overflow: hidden;
   font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
   color: #f2e8d5;
   background: #0d1117;
+}
+
+/* 截图取 #container 的实际尺寸，必须锁定为横屏，避免图片未加载时塌陷成竖条 */
+#container, .container {
+  width: 1280px !important;
+  height: 720px !important;
+  overflow: hidden;
 }
 
 .battle-root {

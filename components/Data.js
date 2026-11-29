@@ -98,7 +98,7 @@ let Data = {
     let diyCfg = await Data.importModule(`config/${key}.js`)
     if (diyCfg.isSys) {
       console.error(`落落插件: config/${key}.js 是从系统目录复制来的，已忽略`)
-      console.error(`把 config/${key}_default.js 复制成 config/${key}.js 再改，system 下面的别动`)
+      console.error(`请直接改 config/system/${key}_system.js，改完重启即可生效`)
       diyCfg = {}
     }
     return {

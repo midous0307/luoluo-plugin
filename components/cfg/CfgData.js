@@ -30,10 +30,7 @@ let cfgData = {
 
   async getCfg () {
     let ret = lodash.toPlainObject(await Data.importModule('config/config.js'))
-    // 第一次启动时还没有 config.js，先拿 defSet 里的初始值顶上
-    if (!lodash.keys(ret).length) {
-      ret = lodash.toPlainObject(await Data.importModule('defSet/config.js'))
-    }
+    // 默认值统一取自 cfg_system.js 的清单，第一次启动时 config.js 不存在也无妨
     lodash.forEach(cfgSchema, (cfgGroup) => {
       lodash.forEach(cfgGroup.cfg, (cfgItem, cfgKey) => {
         ret[cfgKey] = Data.def(ret[cfgKey], cfgItem.def)

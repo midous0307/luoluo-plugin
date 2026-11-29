@@ -233,7 +233,7 @@ async function showCurrent (e, run) {
 
 // 协议限制提示：尖塔只给带按钮的官方机器人玩
 async function rejectProtocol (e) {
-  await e.reply(`[尖塔] 本游戏仅支持 QQ 官方机器人（带交互按钮）。\n当前协议：${Platform.protocolName(e)}\n请在官方机器人中游玩。如需用其他协议本地测试，请把 config/config.js 里的 spireOfficialOnly 改为 false。`)
+  await e.reply(`[尖塔] 本游戏仅支持 QQ 官方机器人。`)
   return true
 }
 

@@ -2,7 +2,7 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
-body {
+html, body {
   width: 720px;
   height: 1280px;
   overflow: hidden;
@@ -10,7 +10,7 @@ body {
   color: #f2e8d5;
   background: #0d1117;
 }
-#container { width: 720px; height: 1280px; overflow: hidden; }
+#container, .container { width: 720px !important; height: 1280px !important; overflow: hidden; }
 .copyright { display: none; }
 
 .map-root-portrait {
