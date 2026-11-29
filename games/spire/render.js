@@ -10,77 +10,129 @@ import Engine from './engine.js'
 const img = path => `{{_res_path}}/spire/img/${path}`
 
 let SpireRender = {
-  // 战斗画面
+  // 战斗画面（横屏，贴近原作布局）
   battle (run) {
     const p = run.players[run.currentPlayerIdx] || run.players[0]
     const hero = heroes[p.heroId]
+
+    // 状态图标（力量/敏捷/虚弱等）
+    const powerIcons = { strength: '💪', dexterity: '🍃', weak: '💧', vulnerable: '💔', poison: '☠️', focus: '🔮', orbSlots: '⚙️', noxiousFumes: '🌫️' }
+    const playerPowers = Object.entries(p.powers || {})
+      .filter(([, v]) => v > 0)
+      .map(([k, v]) => `<span class="pw" title="${Engine.POWER_NAMES[k] || k}">${powerIcons[k] || '✦'}${v}</span>`)
+      .join('')
+
+    // 顶部遗物条
+    const relicHtml = p.relics.map(r => {
+      const rel = relics[r]
+      return rel ? `<span class="top-relic" title="${rel.name}：${rel.desc}"><img src="${img(rel.img)}" alt="${rel.name}"></span>` : ''
+    }).join('')
+
+    // 敌人：立绘 + 头顶意图 + 血条 + 状态
     const enemiesHtml = run.battle.enemies.map(e => {
       const intent = e.intent || {}
-      const intentText = intent.damage
-        ? `⚔️ ${intent.damage}${intent.times > 1 ? `×${intent.times}` : ''}`
-        : (intent.block ? '🛡️ 防御' : (intent.strength ? '💪 强化' : '❓ 未知'))
-      const intentClass = intent.damage ? 'attack' : 'buff'
-      const powers = Object.entries(e.powers || {})
-        .filter(([k, v]) => v > 0)
-        .map(([k, v]) => `${Engine.POWER_NAMES[k] || k}${v}`)
-        .join(' ')
+      let intentIcon = '❓', intentVal = '', intentLabel = intent.name || ''
+      if (intent.damage) {
+        intentIcon = '⚔️'
+        intentVal = intent.damage + (intent.times > 1 ? `×${intent.times}` : '')
+      } else if (intent.block) {
+        intentIcon = '🛡️'; intentVal = intent.block; intentLabel = '防御'
+      } else if (intent.strength) {
+        intentIcon = '💪'; intentVal = intent.strength; intentLabel = '强化'
+      }
+      const ePowers = Object.entries(e.powers || {})
+        .filter(([, v]) => v > 0)
+        .map(([k, v]) => `<span class="pw" title="${Engine.POWER_NAMES[k] || k}">${powerIcons[k] || '✦'}${v}</span>`)
+        .join('')
       const isTarget = e.alive && e.idx === run.battle.targetIdx
       return `
-        <div class="enemy ${isTarget ? 'target' : ''} ${e.alive ? '' : 'dead'}">
-          <div class="enemy-order">[${e.idx + 1}]${isTarget ? ' 🎯目标' : ''}</div>
-          <img class="enemy-img ${e.alive ? '' : 'dead'}" src="${img(e.img)}" alt="${e.name}">
-          <div class="enemy-name">${e.name}${e.block > 0 ? `<span class="block-badge">🛡️${e.block}</span>` : ''}</div>
-          <div class="hp-bar"><div class="hp-fill" style="width:${(e.hp / e.maxHp) * 100}%"></div><div class="hp-text">${e.hp} / ${e.maxHp}</div></div>
-          <div class="intent ${intentClass}">${intentText} ${intent.name || ''}</div>
-          <div class="powers">${powers}</div>
+        <div class="enemy ${isTarget ? 'target' : ''} ${e.alive ? '' : 'dead'}" data-idx="${e.idx}">
+          <img class="enemy-sprite" src="${img(e.img)}" alt="${e.name}">
+          <div class="enemy-name">${e.name}${isTarget ? ' 🎯' : ''} <small>[${e.idx + 1}]</small></div>
+          <div class="enemy-hp">
+            <div class="hp-track"><div class="hp-fill" style="width:${Math.max(0, (e.hp / e.maxHp) * 100)}%"></div></div>
+            <div class="hp-num">${e.hp}/${e.maxHp}</div>
+            ${e.block > 0 ? `<span class="block-badge">🛡${e.block}</span>` : ''}
+          </div>
+          <div class="intent ${intent.damage ? 'attack' : 'buff'}">
+            <span class="intent-icon">${intentIcon}</span>
+            <span class="intent-val">${intentVal}</span>
+            <span class="intent-label">${intentLabel}</span>
+          </div>
+          <div class="enemy-powers">${ePowers}</div>
         </div>`
     }).join('')
 
-    const powers = Object.entries(p.powers || {})
-      .filter(([k, v]) => v > 0)
-      .map(([k, v]) => `${Engine.POWER_NAMES[k] || k} ${v}`)
-      .join(' · ')
-
+    // 手牌：扇形排布，费用圆点 + 插画 + 名称，序号角标用于出牌
+    const handCount = p.hand.length
+    const fan = Math.min(9, Math.max(0, handCount - 1))
     const handHtml = p.hand.map((cardId, idx) => {
       const c = cards[cardId]
       if (!c) return ''
+      const mid = (handCount - 1) / 2
+      const offset = idx - mid
+      const rot = offset * Math.min(6, 30 / Math.max(1, fan))
+      const lift = Math.abs(offset) * 4
+      const playable = c.cost <= p.energy
       return `
-        <div class="card ${c.type}">
+        <div class="card ${c.type} ${playable ? '' : 'unplayable'}" style="--rot:${rot}deg;--lift:${lift}px;z-index:${idx + 1};">
           <div class="card-cost">${c.cost}</div>
-          <img class="card-img" src="${img(c.img)}" alt="${c.name}">
+          <img class="card-art" src="${img(c.img)}" alt="${c.name}">
           <div class="card-name">${c.name}</div>
           <div class="card-desc">${c.desc}</div>
-          <div class="card-idx">[${idx + 1}]</div>
+          <div class="card-idx">${idx + 1}</div>
         </div>`
     }).join('')
 
-    const relicHtml = p.relics.map(r => {
-      const rel = relics[r]
-      return rel ? `<img src="${img(rel.img)}" title="${rel.name}" style="width:26px;height:26px;object-fit:contain;">` : ''
-    }).join('')
-
-    const logHtml = run.battle.log.slice(-4).map(l => `<div class="log-line">· ${l}</div>`).join('')
+    const logTail = (run.battle.log || []).slice(-2).join('　·　')
 
     return `
-      <div class="header">
-        <div class="title">杀戮尖塔 <small>Slay the Spire</small></div>
-        <div class="act-info">第 ${run.act} 幕 · 第 ${run.floor} 层 · 第 ${run.battle.round} 回合${run.mode === 'coop' ? ' · 多人合作' : ''}</div>
-      </div>
-      <div class="main">
-        <div class="enemies">${enemiesHtml}</div>
-        <div class="player-panel">
-          <div class="player-name">${p.name}</div>
-          <img class="player-portrait" src="${img(hero.img)}" alt="${p.name}">
-          <div class="hp-bar"><div class="hp-fill" style="width:${(p.hp / p.maxHp) * 100}%"></div><div class="hp-text">${p.hp} / ${p.maxHp}</div></div>
-          <div class="stat-row"><span class="energy-orb">${p.energy}</span> 能量</div>
-          <div class="stat-row">🛡️ 格挡 ${p.block}</div>
-          <div class="stat-row gold">💰 ${p.gold}</div>
-          <div class="stat-row" style="font-size:11px;">${relicHtml}</div>
-          ${powers ? `<div class="stat-row" style="font-size:11px;color:#c9a878;">${powers}</div>` : ''}
+      <div class="battle-root">
+        <!-- 顶部状态栏 -->
+        <div class="topbar">
+          <div class="top-left">
+            <span class="hp-heart">❤</span>
+            <span class="hp-num">${p.hp}/${p.maxHp}</span>
+            ${p.block > 0 ? `<span class="top-block">🛡${p.block}</span>` : ''}
+            ${playerPowers ? `<span class="top-powers">${playerPowers}</span>` : ''}
+          </div>
+          <div class="top-center">
+            <span class="floor">第${run.act}幕 · ${run.floor}层 · 回合${run.battle.round + 1}</span>
+          </div>
+          <div class="top-right">
+            <span class="gold">🪙 ${p.gold}</span>
+            <span class="deck-count">🂠 ${p.drawPile.length}</span>
+            <span class="relics">${relicHtml}</span>
+          </div>
         </div>
-      </div>
-      <div class="hand">${handHtml || '<div style="color:#8a7858;">手牌已空</div>'}</div>
-      <div class="footer"><div>${logHtml}</div><div>牌堆 ${p.drawPile.length} · 弃牌 ${p.discardPile.length}</div></div>`
+
+        <!-- 中部战斗场景 -->
+        <div class="arena">
+          <div class="arena-bg"></div>
+          <div class="pillar p1"></div><div class="pillar p2"></div><div class="pillar p3"></div>
+          <div class="torch t1"></div><div class="torch t2"></div>
+
+          <div class="player-side">
+            <img class="player-sprite" src="${img(hero.img)}" alt="${p.name}">
+            <div class="unit-hp">
+              <div class="hp-track"><div class="hp-fill" style="width:${Math.max(0, (p.hp / p.maxHp) * 100)}%"></div></div>
+              <div class="hp-num">${p.hp}/${p.maxHp}</div>
+            </div>
+            <div class="unit-name">${p.name}</div>
+          </div>
+
+          <div class="enemy-side">${enemiesHtml}</div>
+        </div>
+
+        <!-- 底部手牌区 -->
+        <div class="bottom">
+          <div class="energy-orb"><span>${p.energy}</span><small>/${p.maxEnergy}</small></div>
+          <div class="hand-fan">${handHtml || '<div class="empty-hand">手牌已空</div>'}</div>
+          <div class="end-turn"><span>结束第 ${run.battle.round + 1} 回合</span><small>#尖塔结束回合</small></div>
+        </div>
+
+        <div class="battle-log">${logTail}</div>
+      </div>`
   },
 
   // 收益画面
