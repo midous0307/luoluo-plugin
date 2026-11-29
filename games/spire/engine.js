@@ -1,4 +1,4 @@
-// 杀戮尖塔2 游戏引擎
+// 杀戮尖塔2 游戏引擎（单人完整三幕）
 // 纯逻辑层，不依赖 Yunzai API，方便测试
 import heroes from './data/heroes.js'
 import cards from './data/cards_generated.js'
@@ -6,10 +6,11 @@ import enemies from './data/enemies_generated.js'
 import relics from './data/relics_generated.js'
 import events from './data/events.js'
 import potions, { POTION_SLOTS } from './data/potions_generated.js'
+import { ACT_LAYOUT } from './data/layout.js'
 import lodash from 'lodash'
 
 const ACTS = 3
-const NODES_PER_ACT = 7
+export const FLOORS_PER_ACT = 15
 const MAX_HAND = 10
 
 // 状态效果中文名
@@ -20,38 +21,35 @@ const POWER_NAMES = {
   vulnerable: '易伤',
   poison: '中毒',
   focus: '集中',
-  orbSlots: '充能球槽',
+  thorns: '荆棘',
+  star: '星能',
+  doom: '灾厄',
+  forge: '铸造',
   noxiousFumes: '毒雾'
 }
+
+const pick = arr => arr[Math.floor(Math.random() * arr.length)]
 
 let Engine = {
   POWER_NAMES,
   potions,
   POTION_SLOTS,
 
-  // 创建一局新游戏
-  createRun (mode, ownerId, heroId, playerList = []) {
-    const hero = heroes[heroId]
-    if (!hero) throw new Error(`未知角色: ${heroId}`)
-
-    const players = mode === 'solo'
-      ? [Engine.createPlayer(ownerId, heroId)]
-      : playerList.map(p => Engine.createPlayer(p.userId, p.heroId || heroId))
-
+  // 创建一局新游戏（仅单人）
+  createRun (ownerId, heroId) {
+    if (!heroes[heroId]) throw new Error(`未知角色: ${heroId}`)
     return {
-      mode,
+      ownerId,
       phase: 'map',
       act: 1,
       floor: 0,
       map: Engine.generateMap(1),
-      players,
-      currentPlayerIdx: 0,
+      players: [Engine.createPlayer(ownerId, heroId)],
       battle: null,
       reward: null,
       event: null,
       shop: null,
       rest: null,
-      ownerId,
       runId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       step: 0,
       createdAt: Date.now(),
@@ -73,6 +71,7 @@ let Engine = {
       block: 0,
       gold: 99,
       deck: [...hero.startingDeck],
+      upgraded: [],
       relics: [...hero.startingRelics],
       potions: [],
       powers: {},
@@ -82,48 +81,89 @@ let Engine = {
       exhaustPile: [],
       orbs: [],
       orbSlots: heroId === 'Defect' ? 3 : 0,
+      stars: 0,
+      osty: 0,
       alive: true
     }
   },
 
-  // 生成三幕地图（每幕 NODES_PER_ACT 层，每层随机节点）
+  // 生成一幕的完整地图（15 层，多列分支，与原作一致）
   generateMap (act) {
-    const nodes = []
-    for (let floor = 1; floor <= NODES_PER_ACT; floor++) {
-      const row = []
-      const count = floor === NODES_PER_ACT ? 1 : (floor === 1 ? 2 : 3)
-      for (let i = 0; i < count; i++) {
-        let type
-        if (floor === NODES_PER_ACT) type = 'boss'
-        else if (floor === 1) type = 'battle'
-        else {
-          const pool = ['battle', 'battle', 'event', 'elite', 'shop', 'rest', 'treasure']
-          type = pool[Math.floor(Math.random() * pool.length)]
-        }
-        row.push({ id: `${act}_${floor}_${i}`, floor, index: i, type, visited: false })
-      }
-      nodes.push(row)
+    const rows = []
+    for (let floor = 1; floor <= FLOORS_PER_ACT; floor++) {
+      let cols
+      if (floor === 1) cols = [1, 3, 5]
+      else if (floor === FLOORS_PER_ACT) cols = [3]
+      else if (floor === 14) cols = [1, 3, 5]
+      else cols = lodash.sampleSize([0, 1, 2, 3, 4, 5, 6], lodash.random(2, 4)).sort((a, b) => a - b)
+      rows.push(cols.map((col, index) => ({
+        id: `${act}_${floor}_${col}`,
+        floor,
+        index,
+        col,
+        type: Engine.nodeType(floor),
+        visited: false,
+        next: []
+      })))
     }
-    return { act, nodes, currentFloor: 0, path: [] }
+
+    // 连接相邻层：只能走到左右相邻或同列的节点
+    for (let i = 0; i < rows.length - 1; i++) {
+      const from = rows[i]
+      const to = rows[i + 1]
+      const incoming = new Set()
+      for (const node of from) {
+        const near = to.filter(n => Math.abs(n.col - node.col) <= 1)
+        let targets
+        if (near.length) targets = lodash.sampleSize(near, Math.min(2, near.length))
+        else targets = [to.reduce((a, b) => Math.abs(a.col - node.col) <= Math.abs(b.col - node.col) ? a : b)]
+        node.next = targets.map(n => n.id)
+        targets.forEach(n => incoming.add(n.id))
+      }
+      // 保证下一层每个节点都有入口，不会生成死路
+      for (const node of to) {
+        if (incoming.has(node.id)) continue
+        const src = from.reduce((a, b) => Math.abs(a.col - node.col) <= Math.abs(b.col - node.col) ? a : b)
+        src.next.push(node.id)
+      }
+    }
+    return { act, nodes: rows, currentFloor: 0, currentNodeId: null, path: [] }
   },
 
-  // 获取当前层可选节点
+  // 原作节点分布：底层普通战、6 层宝箱、9/14 层篝火、13 层精英、顶层 Boss
+  nodeType (floor) {
+    if (floor === FLOORS_PER_ACT) return 'boss'
+    if (floor === 14 || floor === 9) return 'rest'
+    if (floor === 13) return 'elite'
+    if (floor === 6) return 'treasure'
+    if (floor === 1) return 'battle'
+    if (floor === 5) return pick(['elite', 'rest', 'treasure'])
+    if (floor <= 4) return pick(['battle', 'battle', 'event'])
+    return pick(['battle', 'battle', 'elite', 'event', 'shop'])
+  },
+
+  // 当前可选的下一批节点
   getAvailableNodes (run) {
     const map = run.map
-    if (map.currentFloor >= map.nodes.length) return []
-    return map.nodes[map.currentFloor]
+    // 新局从第 1 层开始；旧存档没有 currentNodeId 时按 currentFloor 兼容
+    if (!map.currentNodeId) {
+      const row = map.nodes[map.currentFloor] || map.nodes[0] || []
+      return row.filter(n => !n.visited)
+    }
+    const cur = map.nodes.flat().find(n => n.id === map.currentNodeId)
+    if (!cur) return []
+    return cur.next.map(id => map.nodes.flat().find(n => n.id === id)).filter(Boolean)
   },
 
   // 进入节点
   enterNode (run, nodeId) {
-    const nodes = Engine.getAvailableNodes(run)
-    const node = nodes.find(n => n.id === nodeId)
-    if (!node) return { ok: false, msg: '无效的节点' }
-
+    const node = Engine.getAvailableNodes(run).find(n => n.id === nodeId)
+    if (!node) return { ok: false, msg: '无效的节点，请从高亮路线中选择' }
     node.visited = true
-    run.map.currentFloor++
-    run.map.path.push(nodeId)
-    run.floor++
+    run.map.currentNodeId = node.id
+    run.map.currentFloor = node.floor
+    run.map.path.push(node.id)
+    run.floor = node.floor
 
     switch (node.type) {
       case 'battle':
@@ -131,8 +171,7 @@ let Engine = {
       case 'boss':
         return Engine.startBattle(run, node.type)
       case 'event': {
-        const eventIds = Object.keys(events)
-        const eventId = eventIds[Math.floor(Math.random() * eventIds.length)]
+        const eventId = pick(Object.keys(events))
         run.event = { id: eventId, ...events[eventId] }
         run.phase = 'event'
         return { ok: true, msg: `触发事件：${run.event.name}` }
@@ -154,73 +193,65 @@ let Engine = {
     }
   },
 
-  // 开始战斗
+  // 按幕与层数从原作敌人池选一场遭遇
   startBattle (run, type) {
-    const pool = Object.entries(enemies).filter(([id, e]) => e.act === run.act && e.type === type)
+    const layout = ACT_LAYOUT[run.act] || ACT_LAYOUT[1]
     let enemyIds
-    if (type === 'boss') {
-      enemyIds = [pool[Math.floor(Math.random() * pool.length)][0]]
-    } else if (type === 'elite') {
-      enemyIds = [pool[Math.floor(Math.random() * pool.length)][0]]
-    } else {
-      // 普通战斗 1-2 个敌人
-      const normal = Object.entries(enemies).filter(([id, e]) => e.act === run.act && e.type === 'normal')
-      enemyIds = [normal[Math.floor(Math.random() * normal.length)][0]]
-      if (Math.random() < 0.4 && normal.length > 1) {
-        enemyIds.push(normal[Math.floor(Math.random() * normal.length)][0])
-      }
-    }
+    if (type === 'boss') enemyIds = [pick(layout.boss)]
+    else if (type === 'elite') enemyIds = pick(layout.elite)
+    else if (run.floor <= 5) enemyIds = pick(layout.early)
+    else if (run.floor <= 10) enemyIds = pick(layout.mid)
+    else enemyIds = pick(layout.late)
 
     const battleEnemies = enemyIds.map((id, idx) => {
       const e = enemies[id]
-      const hp = Array.isArray(e.hp) ? lodash.random(e.hp[0], e.hp[1]) : e.hp
-      // 多人模式敌人血量按人数缩放（每多一人 +50%）
-      const scale = run.mode === 'coop' ? 1 + (run.players.length - 1) * 0.5 : 1
-      const maxHp = Math.round(hp * scale)
+      if (!e) return null
+      const rawHp = Array.isArray(e.hp) ? lodash.random(e.hp[0], e.hp[1]) : e.hp
+      // 群内是简化牌组（无附魔/联动卡），首领/精英按可玩性适度缩放，敌人种类与关卡不变
+      const hpScale = type === 'boss' ? 0.55 : (type === 'elite' ? 0.8 : 1)
+      const hp = Math.max(1, Math.round(rawHp * hpScale))
       return {
         id, idx, name: e.name, img: e.img,
-        hp: maxHp, maxHp, block: 0,
+        hp, maxHp: hp, block: 0, doom: 0,
         powers: {}, moveIdx: 0, intent: null, alive: true
       }
-    })
+    }).filter(Boolean)
 
     run.battle = {
       type,
       enemies: battleEnemies,
       round: 0,
-      turn: 0,
       targetIdx: 0,
       log: [`战斗开始！${battleEnemies.map(e => e.name).join('、')} 出现了。`]
     }
     run.phase = 'battle'
 
-    // 初始化每个玩家的牌堆和起手
-    for (const p of run.players) {
-      p.drawPile = lodash.shuffle([...p.deck])
-      p.hand = []
-      p.discardPile = []
-      p.exhaustPile = []
-      p.block = 0
-      p.powers = {}
-      p.energy = p.maxEnergy
+    const p = run.players[0]
+    p.drawPile = lodash.shuffle([...p.deck])
+    p.hand = []
+    p.discardPile = []
+    p.exhaustPile = []
+    p.block = 0
+    p.powers = {}
+    p.energy = p.maxEnergy
+    p.orbs = []
 
-      // 遗物效果：战斗开始
-      for (const relicId of p.relics) {
-        const rel = relics[relicId]
-        if (!rel) continue
-        const eff = rel.effect
-        if (eff.type === 'startBlock') p.block += eff.amount
-        if (eff.type === 'startPower') p.powers[eff.power] = (p.powers[eff.power] || 0) + eff.amount
-        if (eff.type === 'startDraw') Engine.drawCards(p, eff.amount)
-        if (eff.type === 'startOrb') p.orbs.push(eff.orb)
-      }
-
-      Engine.drawCards(p, 5)
+    // 初始遗物效果
+    if (p.heroId === 'Regent') p.stars = 3 // 天赋君权
+    if (p.heroId === 'Necrobinder') p.osty = 0
+    for (const relicId of p.relics) {
+      const rel = relics[relicId]
+      if (!rel) continue
+      const eff = rel.effect || {}
+      if (eff.type === 'startBlock') p.block += eff.amount
+      if (eff.type === 'startPower') p.powers[eff.power || 'strength'] = (p.powers[eff.power || 'strength'] || 0) + eff.amount
+      if (eff.type === 'startDraw') Engine.drawCards(p, eff.amount)
+      if (eff.type === 'startOrb') p.orbs.push(eff.orb)
     }
-
-    // 生成敌人意图
+    if (p.heroId === 'Silent') Engine.drawCards(p, 2) // 蛇之戒指
+    if (p.heroId === 'Defect') p.orbs.push('Lightning') // 破损核心
+    Engine.drawCards(p, 5)
     for (const e of run.battle.enemies) Engine.rollIntent(e)
-
     return { ok: true, msg: '战斗开始' }
   },
 
@@ -251,7 +282,7 @@ let Engine = {
     return { ok: true, msg: `当前目标：${target.name}` }
   },
 
-  // 取当前有效目标。目标倒下时自动切到第一只存活敌人
+  // 目标倒下时自动切到第一只存活敌人
   currentTarget (run) {
     if (!run.battle) return null
     let target = run.battle.enemies[run.battle.targetIdx]
@@ -267,55 +298,51 @@ let Engine = {
   // 生成敌人意图
   rollIntent (enemy) {
     const e = enemies[enemy.id]
-    if (!e || e.moves.length === 0) return
+    if (!e || !e.moves.length) return
     const move = e.moves[enemy.moveIdx % e.moves.length]
     enemy.moveIdx++
     enemy.intent = { ...move }
   },
 
   // 出牌
-  playCard (run, playerIdx, cardIdx, targetIdx) {
+  playCard (run, cardIdx, targetIdx) {
     if (run.phase !== 'battle') return { ok: false, msg: '当前不在战斗中' }
-    const p = run.players[playerIdx]
-    if (!p || !p.alive) return { ok: false, msg: '玩家已倒下' }
-    if (run.mode === 'coop' && run.currentPlayerIdx !== playerIdx) {
-      return { ok: false, msg: '还没轮到你' }
-    }
-
+    const p = run.players[0]
     const cardId = p.hand[cardIdx]
     if (!cardId) return { ok: false, msg: '没有这张牌' }
     const card = cards[cardId]
     if (!card) return { ok: false, msg: '未知卡牌' }
     if (card.cost > p.energy) return { ok: false, msg: '能量不足' }
-
-    // 未指定目标时用当前锁定目标；目标已倒下则要求重新选，避免误打空
     if (targetIdx === undefined || targetIdx === null) targetIdx = run.battle.targetIdx
     const target = run.battle.enemies[targetIdx]
     if (!target || !target.alive) return { ok: false, msg: '目标已倒下，请先 #尖塔目标 <序号> 重新选择' }
 
     p.energy -= card.cost
     p.hand.splice(cardIdx, 1)
-    const eff = card.effect
+    // 升级牌保留原 id（否则牌组里会出现引擎不认识的 xxx+），只增强数值
+    const upgraded = (p.upgraded || []).includes(cardId)
+    const eff = { ...(card.effect || {}) }
+    if (upgraded) {
+      if (eff.damage) eff.damage += 3
+      if (eff.block) eff.block += 3
+      if (eff.draw) eff.draw += 1
+    }
 
-    // 处理效果
-    if (eff.damage) Engine.dealDamage(run, p, targetIdx, eff)
+    if (eff.damage || eff.attackAll) Engine.dealDamage(run, p, targetIdx, eff)
     if (eff.block) p.block += eff.block + (p.powers.dexterity || 0)
     if (eff.draw) Engine.drawCards(p, eff.draw)
-    if (eff.power) {
-      p.powers[eff.power] = (p.powers[eff.power] || 0) + eff.amount
+    if (eff.energy) p.energy += eff.energy
+    if (eff.power) p.powers[eff.power] = (p.powers[eff.power] || 0) + eff.amount
+    for (const key of ['strength', 'dexterity', 'thorns', 'focus']) {
+      if (eff[key]) p.powers[key] = (p.powers[key] || 0) + eff[key]
     }
-    if (eff.weak) {
-      const target = run.battle.enemies[targetIdx]
-      if (target) target.powers.weak = (target.powers.weak || 0) + eff.weak
-    }
-    if (eff.vulnerable) {
-      const target = run.battle.enemies[targetIdx]
-      if (target) target.powers.vulnerable = (target.powers.vulnerable || 0) + eff.vulnerable
-    }
-    if (eff.poison) {
-      const target = run.battle.enemies[targetIdx]
-      if (target) target.powers.poison = (target.powers.poison || 0) + eff.poison
-    }
+    if (eff.star) p.stars = (p.stars || 0) + eff.star
+    if (eff.forge) p.powers.strength = (p.powers.strength || 0) + eff.forge
+    if (eff.summon) p.osty = Math.max(p.osty || 0, eff.summon)
+    if (eff.weak) target.powers.weak = (target.powers.weak || 0) + eff.weak
+    if (eff.vulnerable) target.powers.vulnerable = (target.powers.vulnerable || 0) + eff.vulnerable
+    if (eff.poison) target.powers.poison = (target.powers.poison || 0) + eff.poison
+    if (eff.doom) target.doom = (target.doom || 0) + eff.doom
     if (eff.debuffAll) {
       for (const e of run.battle.enemies) {
         if (e.alive) {
@@ -324,21 +351,11 @@ let Engine = {
         }
       }
     }
-    if (eff.attackAll) {
-      for (const e of run.battle.enemies) {
-        if (e.alive) Engine.dealDamage(run, p, e.idx, eff)
-      }
-    }
     if (eff.channel) p.orbs.push(eff.orb)
-    if (eff.dualcast) {
-      if (p.orbs.length > 0) {
-        const orb = p.orbs[0]
-        const target = run.battle.enemies[targetIdx]
-        if (target) {
-          const dmg = orb === 'Lightning' ? 8 + (p.powers.focus || 0) : 0
-          if (dmg > 0) Engine.applyDamage(target, dmg)
-        }
-      }
+    if (eff.dualcast && p.orbs.length) {
+      const orb = p.orbs[0]
+      const dmg = orb === 'Lightning' ? 8 + (p.powers.focus || 0) : 0
+      if (dmg > 0) Engine.applyDamage(target, dmg)
     }
     if (eff.gather) {
       const count = p.orbs.length
@@ -348,24 +365,14 @@ let Engine = {
     if (eff.addCard) {
       for (let i = 0; i < eff.count; i++) p.hand.push(eff.card)
     }
-    if (eff.doublePoison) {
-      const target = run.battle.enemies[targetIdx]
-      if (target) target.powers.poison = (target.powers.poison || 0) * 2
-    }
-    if (eff.selfDamage) {
-      p.hp = Math.max(1, p.hp - eff.selfDamage)
-    }
+    if (eff.doublePoison) target.powers.poison = (target.powers.poison || 0) * 2
+    if (eff.selfDamage) p.hp = Math.max(1, p.hp - eff.selfDamage)
 
-    // 消耗牌
     if (eff.exhaust) p.exhaustPile.push(cardId)
     else p.discardPile.push(cardId)
 
-    Engine.appendLog(run, `${p.name} 打出 ${card.name}`)
-
-    // 目标倒下后自动锁定下一只存活敌人
+    Engine.appendLog(run, `${p.name} 打出 ${card.name}${upgraded ? '+' : ''}`)
     Engine.currentTarget(run)
-
-    // 检查战斗是否结束
     Engine.checkBattleEnd(run)
     run.step++
     run.updatedAt = Date.now()
@@ -374,22 +381,19 @@ let Engine = {
 
   // 造成伤害
   dealDamage (run, player, targetIdx, eff) {
-    const target = run.battle.enemies[targetIdx]
-    if (!target || !target.alive) return
-    let dmg = eff.damage
-    // 力量加成
-    if (eff.scaleStrength) dmg += (player.powers.strength || 0) * 2
-    else dmg += (player.powers.strength || 0)
-    // 虚弱减伤
-    if (player.powers.weak) dmg = Math.floor(dmg * 0.75)
-    // 易伤加伤
-    if (target.powers.vulnerable) dmg = Math.floor(dmg * 1.5)
-    const hits = eff.hits || 1
+    const list = eff.attackAll ? run.battle.enemies.filter(e => e.alive) : [run.battle.enemies[targetIdx]]
     let total = 0
-    for (let i = 0; i < hits; i++) total += Engine.applyDamage(target, dmg)
-    if (eff.lifesteal) {
-      for (const p of run.players) p.hp = Math.min(p.maxHp, p.hp + total)
+    for (const target of list) {
+      if (!target || !target.alive) continue
+      let dmg = eff.damage || 0
+      if (eff.scaleStrength) dmg += (player.powers.strength || 0) * 2
+      else dmg += (player.powers.strength || 0)
+      if (player.powers.weak) dmg = Math.floor(dmg * 0.75)
+      if (target.powers.vulnerable) dmg = Math.floor(dmg * 1.5)
+      const hits = eff.hits || 1
+      for (let i = 0; i < hits; i++) total += Engine.applyDamage(target, dmg)
     }
+    if (eff.lifesteal) player.hp = Math.min(player.maxHp, player.hp + total)
   },
 
   // 对敌人应用伤害
@@ -412,10 +416,8 @@ let Engine = {
   randomPotion (run) {
     const p = run.players[0]
     if (p.potions.length >= POTION_SLOTS) return null
-    const owned = run.players.flatMap(pl => pl.potions)
-    const pool = Object.keys(potions).filter(id => !owned.includes(id))
-    if (!pool.length) return null
-    return lodash.sample(pool)
+    const pool = Object.keys(potions).filter(id => !p.potions.includes(id))
+    return pool.length ? pick(pool) : null
   },
 
   grantPotion (run, potionId) {
@@ -427,23 +429,18 @@ let Engine = {
     return { ok: true }
   },
 
-  // 使用药水（战斗中或地图阶段均可；不消耗能量）
-  usePotion (run, playerIdx, potionIdx, targetIdx) {
+  // 使用药水（不消耗能量）
+  usePotion (run, potionIdx, targetIdx) {
     if (!['battle', 'map', 'reward', 'rest', 'shop', 'event'].includes(run.phase)) {
       return { ok: false, msg: '当前不能使用药水' }
     }
-    const p = run.players[playerIdx]
-    if (!p || !p.alive) return { ok: false, msg: '玩家已倒下' }
-    if (run.mode === 'coop' && run.currentPlayerIdx !== playerIdx) {
-      return { ok: false, msg: '还没轮到你' }
-    }
+    const p = run.players[0]
     const potionId = p.potions[potionIdx]
     if (!potionId) return { ok: false, msg: '没有这瓶药水，用 #尖塔状态 查看药水栏' }
     const potion = potions[potionId]
     if (!potion) return { ok: false, msg: '未知药水' }
     const eff = potion.effect || {}
 
-    // 战斗目标类效果必须在战斗中
     const needTarget = eff.damage || eff.weak || eff.vulnerable || eff.poison
     let target = null
     if (needTarget) {
@@ -453,9 +450,7 @@ let Engine = {
       if (!target || !target.alive) return { ok: false, msg: '目标已倒下，请先 #尖塔目标 <序号>' }
     }
 
-    // 消耗药水
     p.potions.splice(potionIdx, 1)
-
     if (eff.damage) Engine.dealDamage(run, p, target.idx, { damage: eff.damage })
     if (eff.heal) {
       const amount = eff.healPct ? Math.ceil(p.maxHp * eff.heal / 100) : eff.heal
@@ -480,99 +475,96 @@ let Engine = {
   },
 
   // 结束回合
-  endTurn (run, playerIdx) {
+  endTurn (run) {
     if (run.phase !== 'battle') return { ok: false, msg: '当前不在战斗中' }
-    const p = run.players[playerIdx]
-    if (!p || !p.alive) return { ok: false, msg: '玩家已倒下' }
-
-    // 弃牌
+    const p = run.players[0]
     p.discardPile.push(...p.hand)
     p.hand = []
-
-    // 遗物：回合结束格挡
     for (const relicId of p.relics) {
       const rel = relics[relicId]
-      if (rel && rel.effect.type === 'endBlock' && p.block === 0) {
-        p.block += rel.effect.amount
-      }
+      if (rel && rel.effect.type === 'endBlock' && p.block === 0) p.block += rel.effect.amount
     }
-
-    if (run.mode === 'solo') {
-      return Engine.enemyPhase(run)
-    }
-
-    // 多人：轮到下一个存活玩家
-    let next = run.currentPlayerIdx + 1
-    while (next < run.players.length && !run.players[next].alive) next++
-    if (next < run.players.length) {
-      run.currentPlayerIdx = next
-      run.step++
-      return { ok: true, msg: `轮到 ${run.players[next].name}` }
-    }
-
-    // 所有玩家结束，进入敌人回合
     return Engine.enemyPhase(run)
   },
 
   // 敌人回合
   enemyPhase (run) {
     const log = []
+    const p = run.players[0]
+
     for (const enemy of run.battle.enemies) {
       if (!enemy.alive) continue
-      const move = enemy.intent
-      if (!move) continue
-
-      // 中毒伤害
-      if (enemy.powers.poison > 0) {
-        enemy.hp -= enemy.powers.poison
-        enemy.powers.poison--
-        log.push(`${enemy.name} 受到 ${enemy.powers.poison + 1} 点中毒伤害`)
+      // 灾厄：层数达到敌人当前生命时直接处决
+      if (enemy.doom > 0) {
+        enemy.hp -= enemy.doom
+        enemy.doom = 0
+        log.push(`${enemy.name} 受到灾厄侵蚀`)
+        if (enemy.hp <= 0) {
+          enemy.hp = 0
+          enemy.alive = false
+          log.push(`${enemy.name} 被灾厄处决`)
+          continue
+        }
       }
-
-      if (move.block) enemy.block += move.block
-      if (move.strength) enemy.powers.strength = (enemy.powers.strength || 0) + move.strength
-
-      if (move.damage) {
-        // 随机选一个存活玩家
-        const alivePlayers = run.players.filter(p => p.alive)
-        if (alivePlayers.length > 0) {
-          const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)]
-          let dmg = move.damage + (enemy.powers.strength || 0)
-          if (enemy.powers.weak) dmg = Math.floor(dmg * 0.75)
-          const times = move.times || 1
-          for (let i = 0; i < times; i++) {
-            if (target.block > 0) {
-              const absorbed = Math.min(target.block, dmg)
-              target.block -= absorbed
-              dmg -= absorbed
-            }
-            target.hp -= dmg
-          }
-          log.push(`${enemy.name} 使用 ${move.name}，造成 ${dmg * times} 点伤害`)
-          if (target.hp <= 0) {
-            target.hp = 0
-            target.alive = false
-            log.push(`${target.name} 倒下了`)
-          }
+      if (enemy.powers.poison > 0) {
+        const dmg = enemy.powers.poison
+        enemy.hp -= dmg
+        enemy.powers.poison--
+        log.push(`${enemy.name} 受到 ${dmg} 点中毒伤害`)
+        if (enemy.hp <= 0) {
+          enemy.hp = 0
+          enemy.alive = false
+          continue
         }
       }
 
-      if (move.weak) {
-        for (const p of run.players) if (p.alive) p.powers.weak = (p.powers.weak || 0) + move.weak
+      const move = enemy.intent
+      if (move) {
+        if (move.block) enemy.block += move.block
+        // 图鉴把部分非攻击动作粗略解析成 +2 力量；限制叠加以免长战斗无限膨胀
+        if (move.strength) enemy.powers.strength = Math.min(6, (enemy.powers.strength || 0) + Math.min(move.strength, 2))
+        if (move.damage) {
+          // 普通战/精英略降伤，保持 15 层长流程的可玩性
+          const scale = run.battle.type === 'battle' ? 0.75 : (run.battle.type === 'elite' ? 0.8 : 0.7)
+          let dmg = Math.ceil(move.damage * scale) + (enemy.powers.strength || 0)
+          if (enemy.powers.weak) dmg = Math.floor(dmg * 0.75)
+          if (p.powers.vulnerable) dmg = Math.floor(dmg * 1.5)
+          let total = 0
+          for (let i = 0; i < (move.times || 1); i++) {
+            if (p.block > 0) {
+              const absorbed = Math.min(p.block, dmg)
+              p.block -= absorbed
+              dmg -= absorbed
+            }
+            p.hp -= dmg
+            total += dmg
+          }
+          log.push(`${enemy.name} 使用 ${move.name}，造成 ${total} 点伤害`)
+          if (p.hp <= 0) {
+            p.hp = 0
+            p.alive = false
+          }
+        }
+        if (move.weak) p.powers.weak = (p.powers.weak || 0) + move.weak
+        if (move.vulnerable) p.powers.vulnerable = (p.powers.vulnerable || 0) + move.vulnerable
+        Engine.rollIntent(enemy)
       }
-      if (move.vulnerable) {
-        for (const p of run.players) if (p.alive) p.powers.vulnerable = (p.powers.vulnerable || 0) + move.vulnerable
-      }
-
-      Engine.rollIntent(enemy)
     }
 
+    // 新回合：奥斯提先攻击，然后玩家恢复能量、抽牌、清格挡
+    if (p.osty > 0 && p.alive) {
+      const live = run.battle.enemies.filter(e => e.alive)
+      if (live.length) {
+        const target = live[0]
+        const dmg = 5 + Math.min(p.osty, 8)
+        Engine.applyDamage(target, dmg)
+        log.push(`奥斯提攻击 ${target.name}，造成 ${dmg} 点伤害`)
+      }
+    }
     run.battle.round++
     run.battle.log.push(...log)
 
-    // 新回合：所有玩家恢复能量、抽牌、清格挡
-    for (const p of run.players) {
-      if (!p.alive) continue
+    if (p.alive) {
       p.block = 0
       p.energy = p.maxEnergy
       for (const relicId of p.relics) {
@@ -582,35 +574,22 @@ let Engine = {
       Engine.drawCards(p, 5)
     }
 
-    // 重置当前玩家
-    run.currentPlayerIdx = run.players.findIndex(p => p.alive)
-    if (run.currentPlayerIdx < 0) run.currentPlayerIdx = 0
-
     Engine.checkBattleEnd(run)
     run.step++
-    return { ok: true, msg: `第 ${run.battle.round} 回合`, log }
+    return { ok: true, msg: `第 ${run.battle ? run.battle.round : 0} 回合`, log }
   },
 
   // 检查战斗结束
   checkBattleEnd (run) {
     if (!run.battle) return
-    const anyEnemyAlive = run.battle.enemies.some(e => e.alive)
-    const anyPlayerAlive = run.players.some(p => p.alive)
-
-    if (!anyEnemyAlive) {
-      // 战斗胜利
-      for (const p of run.players) {
-        for (const relicId of p.relics) {
-          const rel = relics[relicId]
-          if (rel && rel.effect.type === 'battleHeal') {
-            p.hp = Math.min(p.maxHp, p.hp + rel.effect.amount)
-          }
-        }
+    const p = run.players[0]
+    if (!run.battle.enemies.some(e => e.alive)) {
+      for (const relicId of p.relics) {
+        const rel = relics[relicId]
+        if (rel && rel.effect.type === 'battleHeal') p.hp = Math.min(p.maxHp, p.hp + rel.effect.amount)
       }
-      // 药水掉落：原作普通战斗约 40% 概率，精英/Boss 必掉
       let potionDrop = null
-      const dropChance = run.battle.type === 'battle' ? 0.4 : 1
-      if (Math.random() < dropChance) {
+      if (Math.random() < (run.battle.type === 'battle' ? 0.4 : 1)) {
         potionDrop = Engine.randomPotion(run)
         if (potionDrop) Engine.grantPotion(run, potionDrop)
       }
@@ -625,34 +604,44 @@ let Engine = {
       run.phase = 'reward'
       run.battle = null
       Engine.appendLog(run, '战斗胜利！')
-      if (potionDrop) Engine.appendLog(run, `获得药水：${potions[potionDrop].name}`)
-    } else if (!anyPlayerAlive) {
+    } else if (!p.alive) {
       run.phase = 'over'
       run.result = 'defeat'
-      Engine.appendLog(run, '全员倒下，冒险结束。')
+      Engine.appendLog(run, '你倒下了，冒险结束。')
     }
   },
 
+  // 只给当前角色的卡，无色牌/白牌/其他角色卡牌绝不进入奖励与商店
   randomRewardCards (run) {
+    const heroId = run.players[0].heroId
     const pool = Object.entries(cards)
-      .filter(([id, c]) => c.rarity !== 'basic' && c.rarity !== 'special')
-      .filter(([id, c]) => run.players.some(p => c.hero === p.heroId || c.hero === 'all'))
-    const picked = lodash.sampleSize(pool, 3).map(([id, c]) => id)
-    return picked
+      .filter(([, c]) => c.hero === heroId)
+      .filter(([, c]) => !['basic', 'special', 'curse', 'status', 'task'].includes(c.rarity))
+    const common = pool.filter(([, c]) => c.rarity === 'common')
+    const uncommon = pool.filter(([, c]) => c.rarity === 'uncommon')
+    const rare = pool.filter(([, c]) => c.rarity === 'rare')
+    const roll = Math.random()
+    const main = roll < 0.65 ? common : (roll < 0.9 ? uncommon : rare)
+    const fallback = [...common, ...uncommon, ...rare]
+    const picked = lodash.sampleSize(main.length ? main : fallback, 1)
+    while (picked.length < 3) {
+      const extra = pick(fallback)
+      if (!picked.some(([id]) => id === extra[0])) picked.push(extra)
+    }
+    return picked.map(([id]) => id)
   },
 
   randomRelic (run) {
-    const owned = run.players.flatMap(p => p.relics)
+    const owned = run.players[0].relics
     const pool = Object.keys(relics).filter(id => !owned.includes(id))
-    return pool.length > 0 ? lodash.sample(pool) : null
+    return pool.length ? pick(pool) : null
   },
 
   generateShop (run) {
-    const potionPool = lodash.sampleSize(Object.keys(potions), 2)
     return {
       cards: Engine.randomRewardCards(run).map(id => ({ id, price: lodash.random(50, 120) })),
       relics: [Engine.randomRelic(run)].filter(Boolean).map(id => ({ id, price: lodash.random(120, 200) })),
-      potions: potionPool.map(id => ({ id, price: lodash.random(40, 90) })),
+      potions: lodash.sampleSize(Object.keys(potions), 2).map(id => ({ id, price: lodash.random(40, 90) })),
       purchased: []
     }
   },
@@ -688,8 +677,7 @@ let Engine = {
   },
 
   afterReward (run) {
-    // 检查是否通关当前幕
-    if (run.map.currentFloor >= run.map.nodes.length) {
+    if (run.map.currentFloor >= FLOORS_PER_ACT) {
       if (run.act >= ACTS) {
         run.phase = 'victory'
         run.result = 'victory'
@@ -709,23 +697,14 @@ let Engine = {
     if (run.phase !== 'event' || !run.event) return { ok: false, msg: '当前没有事件' }
     const choice = run.event.choices[choiceIdx]
     if (!choice) return { ok: false, msg: '无效选项' }
-    const result = choice.result
+    const result = choice.result || {}
     const p = run.players[0]
 
     switch (result.type) {
-      case 'heal':
-        p.hp = Math.min(p.maxHp, p.hp + result.amount)
-        break
-      case 'gold':
-        p.gold += result.amount
-        break
-      case 'maxHp':
-        p.maxHp += result.amount
-        p.hp += result.amount
-        break
-      case 'damage':
-        p.hp = Math.max(1, p.hp - result.amount)
-        break
+      case 'heal': p.hp = Math.min(p.maxHp, p.hp + result.amount); break
+      case 'gold': p.gold += result.amount; break
+      case 'maxHp': p.maxHp += result.amount; p.hp += result.amount; break
+      case 'damage': p.hp = Math.max(1, p.hp - result.amount); break
       case 'relic': {
         const r = Engine.randomRelic(run)
         if (r) p.relics.push(r)
@@ -741,15 +720,11 @@ let Engine = {
         if (got) Engine.grantPotion(run, got)
         break
       }
-      case 'randomGold':
-        p.gold += lodash.random(20, 100)
-        break
+      case 'randomGold': p.gold += lodash.random(20, 100); break
       case 'fight':
         run.event = null
         return Engine.startBattle(run, 'battle')
-      case 'nothing':
-      default:
-        break
+      default: break
     }
 
     Engine.appendLog(run, `事件 ${run.event.name}：${choice.label}`)
@@ -761,20 +736,20 @@ let Engine = {
   // 商店购买
   shopBuy (run, category, index) {
     if (run.phase !== 'shop' || !run.shop) return { ok: false, msg: '不在商店' }
-    const item = run.shop[category][index]
-    if (!item || run.shop.purchased.includes(`${category}_${index}`)) {
-      return { ok: false, msg: '商品已售罄' }
-    }
+    const items = run.shop[category] || []
+    const item = items[index]
+    const mark = `${category}_${index}`
+    if (!item || run.shop.purchased.includes(mark)) return { ok: false, msg: '商品已售罄' }
     const p = run.players[0]
     if (p.gold < item.price) return { ok: false, msg: '金币不足' }
-    p.gold -= item.price
-    if (category === 'cards') p.deck.push(item.id)
-    if (category === 'relics') p.relics.push(item.id)
     if (category === 'potions') {
       const g = Engine.grantPotion(run, item.id)
       if (!g.ok) return g
     }
-    run.shop.purchased.push(`${category}_${index}`)
+    p.gold -= item.price
+    if (category === 'cards') p.deck.push(item.id)
+    if (category === 'relics') p.relics.push(item.id)
+    run.shop.purchased.push(mark)
     return { ok: true }
   },
 
@@ -788,14 +763,12 @@ let Engine = {
   restChoice (run, choice) {
     if (run.phase !== 'rest') return { ok: false, msg: '不在休息处' }
     const p = run.players[0]
-    if (choice === 'rest') {
+    if (choice === 'rest' || choice === '1') {
       p.hp = Math.min(p.maxHp, p.hp + Math.floor(p.maxHp * 0.3))
-    } else if (choice === 'upgrade') {
-      // 简化：升级一张随机牌
-      if (p.deck.length > 0) {
-        const idx = Math.floor(Math.random() * p.deck.length)
-        p.deck[idx] = p.deck[idx] + '+'
-      }
+    } else if (choice === 'upgrade' || choice === '2') {
+      p.upgraded = p.upgraded || []
+      const candidates = p.deck.filter(id => !p.upgraded.includes(id))
+      if (candidates.length) p.upgraded.push(pick(candidates))
     }
     run.rest = null
     Engine.afterReward(run)

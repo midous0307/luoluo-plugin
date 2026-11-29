@@ -46,13 +46,22 @@ POTION_SLOTS = 3
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36'}
 TIMEOUT = 25
 
-TYPE_MAP = {'铁甲战士': 'Ironclad', '静默猎手': 'Silent', '故障机器人': 'Defect', '无色牌': 'all', '其他': 'all'}
+TYPE_MAP = {
+    '铁甲战士': 'Ironclad', '静默猎手': 'Silent', '故障机器人': 'Defect',
+    '储君': 'Regent', '亡灵契约师': 'Necrobinder',
+    '无色牌': 'all', '其他': 'all'
+}
 CAT_MAP = {'攻击': 'attack', '技能': 'skill', '能力': 'power', '诅咒': 'curse', '状态': 'status', '任务': 'task'}
 RARITY_MAP = {'普通': 'common', '罕见': 'uncommon', '稀有': 'rare', '其他': 'basic'}
 SKIP_CATS = {'诅咒', '状态', '任务'}
-SKIP_TYPES = {'亡灵契约师', '储君', '先古之民'}
+# 先古之民不是可选角色；两名新角色同样纳入卡池（原脚本误把它们跳过）
+SKIP_TYPES = {'先古之民'}
 # 起始牌组依赖的核心卡，必须保留
-CORE = {'BASH', 'NEUTRALIZE', 'BACKFLIP', 'ZAP', 'DUALCAST', 'GATHER', 'GATHER_LIGHT', 'SHIV'}
+CORE = {
+    'BASH', 'NEUTRALIZE', 'BACKFLIP', 'ZAP', 'DUALCAST', 'GATHER', 'GATHER_LIGHT', 'SHIV',
+    'STRIKE_REGENT', 'DEFEND_REGENT', 'ALIGNMENT',
+    'STRIKE_NECROBINDER', 'DEFEND_NECROBINDER', 'BODYGUARD', 'BLIGHT_STRIKE'
+}
 # 每个角色最多保留多少张卡
 MAX_PER_HERO = 30
 
@@ -83,6 +92,11 @@ def download(url, dest, binary=False):
 def load_json(name, url=None):
     dest = CACHE / name
     url = url or f'{RAW_BASE}/{name}'
+    if '--offline' in sys.argv:
+        if not dest.exists():
+            raise RuntimeError(f'离线模式缺少缓存 {dest}')
+        print(f'[cache] {name}')
+        return json.load(open(dest, encoding='utf-8'))
     print(f'[fetch] {name}')
     if not download(url, dest):
         if dest.exists():
@@ -147,6 +161,23 @@ def parse_effect(c, en):
         if m:
             eff[key] = int(m.group(1))
 
+    # 新角色专属资源：储君的星能/铸造、亡灵契约师的召唤/灾厄
+    m = re.search(r'获得\s*(\d+)\s*点星能', desc)
+    if m:
+        eff['star'] = int(m.group(1))
+    m = re.search(r'铸造\s*(\d+)', desc)
+    if m:
+        eff['forge'] = int(m.group(1))
+    m = re.search(r'召唤\s*(\d+)', desc)
+    if m:
+        eff['summon'] = int(m.group(1))
+    m = re.search(r'(\d+)\s*层?灾厄', desc)
+    if m:
+        eff['doom'] = int(m.group(1))
+    elif '灾厄' in desc and eff.get('damage'):
+        # 「造成 N 点伤害。给予等量灾厄」一类描述
+        eff['doom'] = eff['damage']
+
     if '消耗' in desc:
         eff['exhaust'] = True
 
@@ -197,7 +228,7 @@ def gen_cards(cards):
     out += ['}', '', 'export default cards', '',
             'export function getCard (id) { return cards[id] || null }',
             'export function getCardsByHero (hero) {',
-            "  return Object.entries(cards).filter(([id, c]) => c.hero === hero || c.hero === 'all').map(([id, c]) => ({ id, ...c }))",
+            "  return Object.entries(cards).filter(([id, c]) => c.hero === hero).map(([id, c]) => ({ id, ...c }))",
             '}']
     (DATA_OUT / 'cards_generated.js').write_text('\n'.join(out), encoding='utf-8')
     print(f'[gen] cards={count}')
@@ -435,7 +466,15 @@ def fetch_images(tasks):
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     DATA_OUT.mkdir(parents=True, exist_ok=True)
-    commit = source_commit()
+    if '--offline' in sys.argv:
+        old_meta = DATA_OUT / 'meta.js'
+        commit = None
+        if old_meta.exists():
+            m = re.search(r'sourceCommit:\s*[\'\"]([^\'\"]+)', old_meta.read_text(encoding='utf-8'))
+            if m:
+                commit = m.group(1)
+    else:
+        commit = source_commit()
     cards = load_json('cards.json')
     relics = load_json('relics.json')
     enemies = load_json('enemies.json')

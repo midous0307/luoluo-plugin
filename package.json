@@ -1,6 +1,6 @@
 {
   "name": "luoluo-plugin",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "落落插件：仅在 TRSS-Yunzai 运行，包含早晚安、疯狂星期四、小工具、21 点、杀戮尖塔爬塔与插件自更新",
   "main": "index.js",
   "type": "module",

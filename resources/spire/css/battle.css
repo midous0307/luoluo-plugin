@@ -88,20 +88,20 @@ body {
 /* 玩家侧 */
 .player-side {
   position: absolute;
-  left: 64px;
-  bottom: 30px;
-  width: 200px;
+  left: 46px;
+  bottom: 26px;
+  width: 230px;
   text-align: center;
   z-index: 10;
 }
+/* 玩家使用原作 combat_*.png 全身战斗立绘，与右侧敌人保持一致（不再用圆形头像） */
 .player-sprite {
-  width: 132px; height: 132px;
+  display: block;
+  width: 220px;
+  height: 252px;
   object-fit: contain;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(50,80,100,0.5), rgba(10,20,26,0.85));
-  border: 3px solid #7a9ab0;
-  box-shadow: 0 0 20px rgba(80,160,200,0.3), 0 8px 16px rgba(0,0,0,0.6);
-  filter: drop-shadow(0 4px 8px rgba(0,0,0,0.5));
+  object-position: center bottom;
+  filter: drop-shadow(0 6px 10px rgba(0,0,0,0.8));
 }
 .unit-hp { position: relative; margin: 10px auto 4px; width: 180px; }
 .hp-track {
@@ -387,34 +387,50 @@ body {
   justify-content: space-between;
 }
 
-/* 地图 */
-.map-container {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 20px;
-  padding: 30px 20px;
-  align-items: center;
-  min-height: 500px;
+.doom-badge { color: #c86be0; font-size: 13px; text-shadow: 0 0 6px #5a1f70; }
+
+/* 地图画面已改为竖屏专用模板：resources/spire/map.html + css/map.css */
+
+/* ============ 开局选人：五角色真实立绘 ============ */
+.select-root { position: relative; width: 1280px; height: 720px; overflow: hidden; }
+.select-bg {
+  position: absolute; inset: 0;
+  background-size: cover; background-position: center;
+  filter: brightness(0.3) saturate(0.95);
 }
-.map-row { display: flex; gap: 70px; justify-content: center; }
-.map-node {
-  width: 84px; height: 84px;
-  border-radius: 12px;
-  background: rgba(60,44,30,0.8);
-  border: 2px solid #5a4030;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: 30px;
+.select-title {
+  position: absolute; top: 28px; left: 0; right: 0; text-align: center;
+  font-size: 38px; font-weight: bold; color: #f0d28c; letter-spacing: 6px;
+  text-shadow: 0 3px 12px #000;
 }
-.map-node.current {
-  border-color: #e8c37a;
-  box-shadow: 0 0 18px rgba(232,195,122,0.7);
-  background: rgba(90,66,40,0.9);
+.select-sub {
+  position: absolute; top: 78px; left: 0; right: 0; text-align: center;
+  font-size: 17px; color: #c8b18a; letter-spacing: 2px;
 }
-.map-node.visited { opacity: 0.4; }
-.node-label { font-size: 12px; color: #b8a084; margin-top: 4px; }
+.select-list {
+  position: absolute; top: 118px; left: 0; right: 0;
+  display: flex; gap: 12px; justify-content: center;
+}
+.hero-pick {
+  position: relative; width: 224px; height: 456px;
+  background: rgba(18,22,28,0.9);
+  border: 2px solid #7a6444; border-radius: 12px;
+  overflow: hidden; text-align: center;
+}
+.hero-pick-art { height: 250px; overflow: hidden; }
+.hero-pick-art img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
+.hero-pick-name { font-size: 22px; font-weight: bold; color: #f0d28c; margin-top: 4px; }
+.hero-pick-en { font-size: 12px; color: #9d907a; letter-spacing: 1px; }
+.hero-pick-hp { font-size: 14px; color: #e8b0a0; margin-top: 8px; }
+.hero-pick-desc { font-size: 13px; color: #b8a88e; line-height: 1.6; margin: 10px 10px 0; }
+.hero-pick-key {
+  position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; line-height: 28px;
+  background: #b18c4a; color: #17130d; border-radius: 50%; font-weight: bold; font-size: 16px;
+}
+.select-foot {
+  position: absolute; bottom: 18px; left: 0; right: 0; text-align: center;
+  font-size: 15px; color: #c8b18a;
+}
 
 /* 事件/结算 */
 .event-body {

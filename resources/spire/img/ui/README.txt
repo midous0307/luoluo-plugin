@@ -9,6 +9,25 @@
 
 分支：main。下载时间：2026-11-29。
 
+【补充素材（2026-11-29，同仓库）】
+map_monster.png / map_elite.png / map_rest.png / map_shop.png / map_chest.png /
+map_unknown*.png / map_node_background.png / map_ping.png
+  来源：backend/static/images/ui/map_nodes/
+map_top_overgrowth.png / map_top_underdocks.png / map_top_hive.png / map_top_glory.png
+  来源：backend/static/images/ui/map_backgrounds/
+regent_energy_icon.png / necrobinder_energy_icon.png
+  来源：backend/static/images/ui/energy/
+同批还补充了 cards/ 下储君、亡灵契约师的新卡图和 relics/ 下两件初始遗物图
+（卡图/遗物图来自 image.gamersky.com/webimg13/db/sts2wiki）。
+
+【角色立绘（2026-11-29 修订）】
+heroes/<id>.png            512x512   战斗中使用的原作全身建模立绘
+heroes/select_<id>.png    2048x2048  选人画面使用的原作大图
+  来源：backend/static/images/characters/combat_<id>.png 与 select_<id>.png
+  id 取值：ironclad / silent / defect / regent / necrobinder
+早期版本误把 120x120 的 character_icon_<id>.png 当成战斗立绘，
+现已全部用 combat_<id>.png 覆盖替换，选人画面也升级为原版 select_<id>.png。
+
 【校验】
 - 每个文件均已验证为真实 PNG：文件头 89 50 4E 47 0D 0A 1A 0A，且大小 > 50 字节。
 - 没有下载 HTML 错误页；无 GIF/JPG，全部为 PNG。

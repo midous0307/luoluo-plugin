@@ -3,7 +3,8 @@ import cards from './data/cards_generated.js'
 import heroes from './data/heroes.js'
 import relics from './data/relics_generated.js'
 import potions from './data/potions_generated.js'
-import Engine from './engine.js'
+import { ACT_LAYOUT } from './data/layout.js'
+import Engine, { FLOORS_PER_ACT } from './engine.js'
 
 // 图片路径必须用 {{_res_path}} 让 art-template 在渲染时替换为正确的相对路径。
 // 渲染器把 HTML 存到 temp/html/luoluo-plugin/spire/battle/ 再打开，
@@ -13,9 +14,30 @@ const img = path => `{{_res_path}}/spire/img/${path}`
 const ui = name => `{{_res_path}}/spire/img/ui/${name}`
 
 let SpireRender = {
+  // 开局选人画面：五个角色的真实原作立绘
+  heroSelect () {
+    const items = Object.entries(heroes).map(([id, hero], i) => `
+      <div class="hero-pick">
+        <div class="hero-pick-art"><img src="${img(`heroes/select_${id.toLowerCase()}.png`)}" alt="${hero.name}"></div>
+        <div class="hero-pick-name">${hero.name}</div>
+        <div class="hero-pick-en">${hero.nameEn}</div>
+        <div class="hero-pick-hp">❤ ${hero.hp}　⚡ ${hero.maxEnergy}</div>
+        <div class="hero-pick-desc">${hero.desc}</div>
+        <div class="hero-pick-key">${i + 1}</div>
+      </div>`).join('')
+    return `
+      <div class="select-root">
+        <div class="select-bg" style="background-image:url('${ui('main_menu_bg.png')}')"></div>
+        <div class="select-title">选择你的角色</div>
+        <div class="select-sub">杀戮尖塔 2 · 完整三幕登塔</div>
+        <div class="select-list">${items}</div>
+        <div class="select-foot">点击下方按钮，或发送 #尖塔单人 &lt;序号/角色名&gt;</div>
+      </div>`
+  },
+
   // 战斗画面（横屏，贴近原作布局）
   battle (run) {
-    const p = run.players[run.currentPlayerIdx] || run.players[0]
+    const p = run.players[0]
     const hero = heroes[p.heroId]
 
     // 状态图标：StS2 真实素材
@@ -59,7 +81,7 @@ let SpireRender = {
       return `
         <div class="enemy ${isTarget ? 'target' : ''} ${e.alive ? '' : 'dead'}" data-idx="${e.idx}">
           <img class="enemy-sprite" src="${img(e.img)}" alt="${e.name}">
-          <div class="enemy-name">${e.name}${isTarget ? ' 🎯' : ''} <small>[${e.idx + 1}]</small></div>
+            <div class="enemy-name">${e.name}${isTarget ? ' 🎯' : ''} <small>[${e.idx + 1}]</small>${e.doom ? ` <span class="doom-badge">灾厄${e.doom}</span>` : ''}</div>
           <div class="enemy-hp">
             <div class="hp-track"><div class="hp-fill" style="width:${Math.max(0, (e.hp / e.maxHp) * 100)}%"></div></div>
             <div class="hp-num">${e.hp}/${e.maxHp}</div>
@@ -85,11 +107,12 @@ let SpireRender = {
       const rot = offset * Math.min(6, 30 / Math.max(1, fan))
       const lift = Math.abs(offset) * 4
       const playable = c.cost <= p.energy
+      const up = (p.upgraded || []).includes(cardId)
       return `
         <div class="card ${c.type} ${playable ? '' : 'unplayable'}" style="--rot:${rot}deg;--lift:${lift}px;z-index:${idx + 1};">
           <div class="card-cost">${c.cost}</div>
           <img class="card-art" src="${img(c.img)}" alt="${c.name}">
-          <div class="card-name">${c.name}</div>
+          <div class="card-name">${c.name}${up ? '+' : ''}</div>
           <div class="card-desc">${c.desc}</div>
           <div class="card-idx">${idx + 1}</div>
         </div>`
@@ -117,6 +140,8 @@ let SpireRender = {
             <span class="hp-heart">❤</span>
             <span class="hp-num">${p.hp}/${p.maxHp}</span>
             ${p.block > 0 ? `<span class="top-block">🛡${p.block}</span>` : ''}
+            ${p.stars ? `<span class="top-block">⭐${p.stars}</span>` : ''}
+            ${p.osty ? `<span class="top-block">💀${p.osty}</span>` : ''}
             ${playerPowers ? `<span class="top-powers">${playerPowers}</span>` : ''}
           </div>
           <div class="top-center">
@@ -149,7 +174,13 @@ let SpireRender = {
 
         <!-- 底部手牌区 -->
         <div class="bottom">
-          <div class="energy-orb" style="background-image:url('${ui(p.heroId === 'Silent' ? 'energy_orb_silent.png' : p.heroId === 'Defect' ? 'energy_orb_defect.png' : 'energy_orb_ironclad_layer1.png')}')"><span>${p.energy}</span><small>/${p.maxEnergy}</small></div>
+          <div class="energy-orb" style="background-image:url('${ui({
+            Ironclad: 'energy_orb_ironclad_layer1.png',
+            Silent: 'energy_orb_silent.png',
+            Defect: 'energy_orb_defect.png',
+            Regent: 'regent_energy_icon.png',
+            Necrobinder: 'necrobinder_energy_icon.png'
+          }[p.heroId] || 'energy_orb.png')}')"><span>${p.energy}</span><small>/${p.maxEnergy}</small></div>
           <div class="hand-fan">${handHtml || '<div class="empty-hand">手牌已空</div>'}</div>
           <div class="end-turn"><span>结束第 ${run.battle.round + 1} 回合</span><small>#尖塔结束回合</small></div>
         </div>
@@ -186,26 +217,59 @@ let SpireRender = {
       <div class="footer"><div>选择一张卡牌加入牌组，或跳过</div><div>${p.name}</div></div>`
   },
 
-  // 地图画面
+  // 地图画面：竖屏 720x1280，按原作分支路线 + 真实地图节点素材复刻
   map (run) {
-    const rows = run.map.nodes.map((row, floorIdx) => {
-      const cells = row.map(node => {
-        const icons = { battle: '⚔️', elite: '💀', boss: '👑', event: '❓', shop: '🛒', rest: '🔥', treasure: '💎' }
-        const names = { battle: '战斗', elite: '精英', boss: 'Boss', event: '事件', shop: '商店', rest: '休息', treasure: '宝箱' }
-        const isCurrent = floorIdx === run.map.currentFloor
-        const cls = node.visited ? 'visited' : (isCurrent ? 'current' : '')
-        return `<div class="map-node ${cls}" title="${names[node.type]}">${icons[node.type]}<div class="node-label">${names[node.type]}</div></div>`
-      }).join('')
-      return `<div class="map-row">${cells}</div>`
-    }).join('')
     const p = run.players[0]
+    const nodes = run.map.nodes.flat()
+    const available = new Set(Engine.getAvailableNodes(run).map(n => n.id))
+    const x = col => 84 + col * 92
+    const y = floor => 990 - (floor - 1) * 66
+    const icons = {
+      battle: 'map_monster.png', elite: 'map_elite.png', rest: 'map_rest.png',
+      shop: 'map_shop.png', treasure: 'map_chest.png', event: 'map_unknown.png',
+      boss: 'map_elite.png'
+    }
+    const lines = nodes.flatMap(node => node.next.map(id => {
+      const to = nodes.find(n => n.id === id)
+      if (!to) return ''
+      const lit = node.visited && (to.visited || available.has(to.id))
+      return `<line x1="${x(node.col)}" y1="${y(node.floor)}" x2="${x(to.col)}" y2="${y(to.floor)}" class="map-line-p ${lit ? 'lit' : ''}"/>`
+    })).join('')
+    const marks = nodes.map(node => {
+      const cls = node.visited ? 'visited' : (available.has(node.id) ? 'available' : 'locked')
+      const icon = icons[node.type] || 'map_unknown.png'
+      const boss = node.type === 'boss'
+      const size = boss ? 60 : 44
+      return `<g class="map-node-p ${cls}" transform="translate(${x(node.col)},${y(node.floor)})">
+        <circle r="${boss ? 32 : 23}" class="map-node-ring-p"/>
+        <image href="${ui(icon)}" x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}"/>
+        ${node.id === run.map.currentNodeId ? `<image href="${ui('map_ping.png')}" x="-34" y="-50" width="68" height="68" class="map-ping-p"/>` : ''}
+      </g>`
+    }).join('')
+    const floors = Array.from({ length: FLOORS_PER_ACT }, (_, i) =>
+      `<text x="30" y="${y(i + 1) + 5}" class="map-floor-p">${i + 1}</text>`).join('')
+    const legend = [
+      ['map_monster.png', '战斗'], ['map_elite.png', '精英'], ['map_rest.png', '篝火'],
+      ['map_shop.png', '商店'], ['map_chest.png', '宝箱'], ['map_unknown.png', '事件']
+    ].map(([icon, name]) => `<div class="legend-item-p"><img src="${ui(icon)}" alt="">${name}</div>`).join('')
     return `
-      <div class="header">
-        <div class="title">第 ${run.act} 幕 · 地图</div>
-        <div class="act-info">${p.name} ${p.hp}/${p.maxHp} · 💰${p.gold}</div>
-      </div>
-      <div class="map-container">${rows}</div>
-      <div class="footer"><div>选择高亮的节点前进</div><div>牌组 ${p.deck.length} 张 · 遗物 ${p.relics.length}</div></div>`
+      <div class="map-root-portrait">
+        <div class="map-bg-portrait" style="background-image:url('${ui((ACT_LAYOUT[run.act] || ACT_LAYOUT[1]).bg)}')"></div>
+        <div class="map-head-portrait">
+          <div class="map-head-title">第 ${run.act} 幕 · ${run.act === 1 ? '遗忘之城' : run.act === 2 ? '下水道的秘密' : '蜂巢深处'}</div>
+          <div class="map-head-info">${p.name} ❤${p.hp}/${p.maxHp}　💰${p.gold}　第 ${run.floor}/${FLOORS_PER_ACT} 层</div>
+        </div>
+        <div class="map-canvas-portrait">
+          <svg class="map-svg-portrait" viewBox="0 0 720 1050" preserveAspectRatio="xMidYMid meet">
+            ${floors}${lines}${marks}
+          </svg>
+        </div>
+        <div class="map-foot-portrait">
+          <div class="map-legend-row">${legend}</div>
+          <div class="map-foot-stat">牌组 ${p.deck.length} 张　遗物 ${p.relics.length} 件　药水 ${p.potions.length}/${Engine.POTION_SLOTS}</div>
+          <div class="map-foot-note">从底部出发，沿连线向上抵达本幕首领 · 发光节点可前往</div>
+        </div>
+      </div>`
   },
 
   // 事件画面
@@ -258,11 +322,22 @@ let SpireRender = {
         <div class="sp-price">${sold ? '已售' : `💰${item.price}`}</div>
       </div>`
     }).join('')
+    const relicsHtml = (run.shop.relics || []).map((item, i) => {
+      const rel = relics[item.id]
+      if (!rel) return ''
+      const sold = run.shop.purchased.includes(`relics_${i}`)
+      return `<div class="shop-potion ${sold ? 'sold' : ''}" title="${rel.desc}">
+        <img src="${img(rel.img)}" alt="${rel.name}">
+        <div class="sp-name">${rel.name}</div>
+        <div class="sp-price">${sold ? '已售' : `💰${item.price}`}</div>
+      </div>`
+    }).join('')
     return `
       <div class="header"><div class="title">商店</div><div class="act-info">💰 ${p.gold}</div></div>
       <div class="hand">${cardsHtml}</div>
+      <div class="shop-potions"><span class="sp-label">遗物：</span>${relicsHtml}</div>
       <div class="shop-potions"><span class="sp-label">药水：</span>${potionsHtml}</div>
-      <div class="footer"><div>购买：#尖塔购买 卡牌/药水 序号</div><div>#尖塔离开 离开商店</div></div>`
+      <div class="footer"><div>购买：#尖塔购买 卡牌/遗物/药水 序号</div><div>#尖塔离开 离开商店</div></div>`
   },
 
   // 结算画面

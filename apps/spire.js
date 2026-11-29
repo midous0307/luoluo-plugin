@@ -4,8 +4,9 @@ import Cfg from '../components/Cfg.js'
 import Platform from '../components/Platform.js'
 import Engine from '../games/spire/engine.js'
 import SpireRender from '../games/spire/render.js'
-import heroes from '../games/spire/data/heroes.js'
+import heroes, { resolveHero } from '../games/spire/data/heroes.js'
 import cards from '../games/spire/data/cards_generated.js'
+import relics from '../games/spire/data/relics_generated.js'
 import meta from '../games/spire/data/meta.js'
 import render from '../components/common-lib/render.js'
 import lodash from 'lodash'
@@ -23,7 +24,22 @@ let Session = {
   async get (gid) {
     try {
       const txt = await redis.get(Session.key(gid))
-      return txt ? JSON.parse(txt) : null
+      if (!txt) return null
+      const run = JSON.parse(txt)
+      // 兼容旧版本：升级牌过去写成了 xxx+，统一还原成原 id + upgraded 记录
+      for (const p of (run.players || [])) {
+        p.upgraded = p.upgraded || []
+        for (const key of ['deck', 'hand', 'drawPile', 'discardPile', 'exhaustPile']) {
+          if (!Array.isArray(p[key])) continue
+          p[key] = p[key].map(id => {
+            if (typeof id !== 'string' || !id.endsWith('+')) return id
+            const base = id.slice(0, -1)
+            if (!p.upgraded.includes(base)) p.upgraded.push(base)
+            return base
+          })
+        }
+      }
+      return run
     } catch (e) { return null }
   },
 
@@ -64,28 +80,26 @@ let Session = {
   }
 }
 
-// 发送游戏画面
-async function sendScreen (e, run, html, buttons) {
+// 发送一张画面（官方 raw 模式把图片和按钮合成同一条消息）
+async function sendImageButtons (e, html, buttons, title, recallOld = false, tpl = 'spire/battle') {
   const gid = Platform.getGroupId(e)
-  const title = run.phase === 'battle' ? '战斗' : (run.phase === 'map' ? '地图' : '尖塔')
   const hasButtons = buttons && buttons.length
 
-  // 官方 raw 模式：适配器会把图片和按钮合成同一条 Markdown 消息，从源头减少刷屏。
-  // 再按配置撤回上一条画面，群里始终只留最新一屏。
   if (Platform.isOfficial(e) && Platform.getMode() !== 'legacy' && hasButtons) {
-    const oldIds = await Session.getScreenIds(gid)
-    if (oldIds.length) await Platform.recall(e, oldIds)
+    if (recallOld) {
+      const oldIds = await Session.getScreenIds(gid)
+      if (oldIds.length) await Platform.recall(e, oldIds)
+    }
     try {
       // runtime.render(retType:'base64') 返回的是 segment.image(...) 图片段对象，
       // 不是裸 base64 字符串，不能再包一层 segment.image。
-      const imageSeg = await render('spire/battle', { html, title }, { e, retBase64: true })
+      const imageSeg = await render(tpl, { html, title }, { e, retBase64: true })
       if (!imageSeg || imageSeg.type !== 'image') throw new Error('渲染未返回图片段')
       imageSeg.summary = title
-      const chain = [
+      const ret = await e.reply([
         imageSeg,
         { type: 'button', data: Platform.buildButtons(buttons) }
-      ]
-      const ret = await e.reply(chain)
+      ])
       await Session.saveScreenIds(gid, Platform.extractIds(ret, e))
       return
     } catch (err) {
@@ -95,7 +109,7 @@ async function sendScreen (e, run, html, buttons) {
 
   // 兜底：普通渲染发图 + 文字命令提示
   try {
-    await render('spire/battle', { html, title }, { e })
+    await render(tpl, { html, title }, { e })
   } catch (err) {
     logger.error(`[${PLUGIN}] 尖塔渲染失败：${err}`)
     await e.reply(`[尖塔] 画面渲染失败，请稍后重试。`)
@@ -106,9 +120,17 @@ async function sendScreen (e, run, html, buttons) {
   }
 }
 
+// 发送游戏画面（按配置撤回上一屏）
+async function sendScreen (e, run, html, buttons) {
+  const title = run.phase === 'battle' ? '战斗' : (run.phase === 'map' ? '地图' : '尖塔')
+  // 地图选节点画面用竖屏专用模板，其它画面仍用横屏战斗模板
+  const tpl = run.phase === 'map' ? 'spire/map' : 'spire/battle'
+  await sendImageButtons(e, html, buttons, title, true, tpl)
+}
+
 // 战斗按钮
 function battleButtons (run) {
-  const p = run.players[run.currentPlayerIdx] || run.players[0]
+  const p = run.players[0]
   const rows = []
 
   // 多敌人时先给一行目标选择，点了会刷新画面并锁定目标
@@ -129,8 +151,7 @@ function battleButtons (run) {
     row.push({
       label: `[${idx + 1}]${c.name}(${c.cost})`,
       data: Platform.cmdData(run, `出牌 ${idx + 1} ${run.battle.targetIdx + 1}`),
-      permission: run.mode === 'coop' ? 0 : 2,
-      userIds: run.mode === 'coop' ? [p.userId.replace(/^\w+:/, '')] : []
+      permission: 2
     })
   })
   if (row.length) rows.push(row)
@@ -168,9 +189,10 @@ function rewardButtons (run) {
     return { label: `选牌${idx + 1} ${c ? c.name : '?'}`, data: Platform.cmdData(run, `选牌 ${idx + 1}`), permission: 2 }
   })
   rows.push(row)
-  rows.push([
-    { label: '跳过奖励', data: Platform.cmdData(run, '跳过'), permission: 2 }
-  ])
+  const extra = []
+  if (run.reward.relic) extra.push({ label: '拿遗物', data: Platform.cmdData(run, '拿遗物'), permission: 2 })
+  extra.push({ label: '跳过奖励', data: Platform.cmdData(run, '跳过'), permission: 2 })
+  rows.push(extra)
   return rows
 }
 
@@ -195,6 +217,7 @@ async function showCurrent (e, run) {
       html = SpireRender.shop(run)
       buttons = [
         run.shop.cards.map((item, i) => ({ label: `买牌${i + 1} 💰${item.price}`, data: Platform.cmdData(run, `购买 卡牌 ${i + 1}`), permission: 2 })),
+        (run.shop.relics || []).map((item, i) => ({ label: `🏺${relics[item.id]?.name || '遗物'} 💰${item.price}`, data: Platform.cmdData(run, `购买 遗物 ${i + 1}`), permission: 2 })),
         (run.shop.potions || []).map((item, i) => ({ label: `🧪${Engine.potions[item.id]?.name || '药水'} 💰${item.price}`, data: Platform.cmdData(run, `购买 药水 ${i + 1}`), permission: 2 })),
         [{ label: '离开商店', data: Platform.cmdData(run, '离开'), permission: 2 }]
       ].filter(row => row.length)
@@ -216,16 +239,17 @@ async function rejectProtocol (e) {
 
 // 帮助
 async function sendHelp (e) {
-  const msg = `【${PLUGIN} · 杀戮尖塔】
-#尖塔单人 [角色] — 单人开局（Ironclad/Silent/Defect）
-#尖塔组队 — 创建多人房间
-#尖塔加入 [角色] — 加入房间
-#尖塔开始 — 房主开始多人游戏
+  const msg = `【${PLUGIN} · 杀戮尖塔2】
+单人完整三幕爬塔（每幕 15 层，原版分支地图），可选五位角色。
+#尖塔单人 — 打开角色选择画面
+#尖塔单人 <序号/角色名> — 直接开局
+　1 铁甲战士　2 静默猎手　3 故障机器人　4 储君　5 亡灵契约师
 #尖塔出牌 <序号> [目标序号] — 出牌（或点按钮）；多敌人时可临时指定目标
 #尖塔目标 <序号> — 切换当前锁定的攻击目标
 #尖塔药水 <序号> [目标序号] — 喝药水（不耗能量，最多带 3 瓶）
 #尖塔结束回合 — 结束回合
-#尖塔选牌 <序号> — 选择奖励
+#尖塔选牌 <序号> — 选择奖励（本角色专属卡牌）
+#尖塔拿遗物 — 收取精英/首领遗物
 #尖塔节点 <节点ID> — 选择地图路线
 #尖塔状态 — 查看当前状态（含药水栏）
 #尖塔数据 — 查看当前数值快照版本
@@ -235,91 +259,48 @@ async function sendHelp (e) {
   await e.reply(msg)
 }
 
-// 单人开局
-async function handleSolo (e, arg) {
+// 开局角色选择画面
+async function showHeroSelect (e) {
+  const buttons = [Object.values(heroes).map((h, i) => ({
+    label: `${i + 1}.${h.name}`,
+    data: `#尖塔选角 ${Object.keys(heroes)[i]}`,
+    permission: 2
+  }))]
+  await sendImageButtons(e, SpireRender.heroSelect(), buttons, '选择角色')
+}
+
+// 真正开一局
+async function startRun (e, heroId) {
   const gid = Platform.getGroupId(e)
   if (await Session.get(gid)) {
     await e.reply('[尖塔] 本群已有一局进行中，请先 #尖塔结束')
     return
   }
-  const heroId = (arg || 'Ironclad').trim()
-  if (!heroes[heroId]) {
-    await e.reply(`[尖塔] 未知角色。可选：${Object.keys(heroes).join(' / ')}`)
-    return
-  }
-  const run = Engine.createRun('solo', Platform.getUserId(e), heroId)
+  const run = Engine.createRun(Platform.getUserId(e), heroId)
   await Session.save(gid, run)
-  await e.reply(`[尖塔] ${heroes[heroId].name} 开始登塔！`)
+  await e.reply(`[尖塔] ${heroes[heroId].name} 开始登塔！完整三幕，每幕 15 层。`)
   await showCurrent(e, run)
 }
 
-// 组队
-async function handleTeam (e) {
-  const gid = Platform.getGroupId(e)
-  if (await Session.get(gid)) {
-    await e.reply('[尖塔] 本群已有一局进行中')
+// 单人开局：无参数给出角色选择，有参数直接开局
+async function handleSolo (e, arg) {
+  if (!arg) return showHeroSelect(e)
+  const heroId = resolveHero(arg)
+  if (!heroId) {
+    await e.reply(`[尖塔] 未知角色。可选：${Object.values(heroes).map(h => h.name).join(' / ')}`)
     return
   }
-  const run = {
-    mode: 'coop', phase: 'lobby', act: 1, floor: 0,
-    map: null, players: [], currentPlayerIdx: 0, battle: null,
-    reward: null, event: null, shop: null, rest: null,
-    ownerId: Platform.getUserId(e),
-    runId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    step: 0, createdAt: Date.now(), updatedAt: Date.now(), log: []
-  }
-  await Session.save(gid, run)
-  await e.reply(`[尖塔] 多人房间已创建！\n#尖塔加入 [角色] 加入（Ironclad/Silent/Defect）\n#尖塔开始 由房主开始\n当前：0 人`)
+  await startRun(e, heroId)
 }
 
-// 加入房间
-async function handleJoin (e, arg) {
-  const gid = Platform.getGroupId(e)
-  const run = await Session.get(gid)
-  if (!run || run.phase !== 'lobby') {
-    await e.reply('[尖塔] 当前没有可加入的房间')
-    return
+// 按钮/文字选角
+async function handleSelectHero (e, arg) {
+  const heroId = resolveHero(arg)
+  if (!heroId) {
+    await e.reply('[尖塔] 未知角色，请重新选择')
+    return showHeroSelect(e)
   }
-  const uid = Platform.getUserId(e)
-  if (run.players.some(p => p.userId === uid)) {
-    await e.reply('[尖塔] 你已经在房间里了')
-    return
-  }
-  if (run.players.length >= 4) {
-    await e.reply('[尖塔] 房间已满（最多 4 人）')
-    return
-  }
-  const heroId = (arg || 'Ironclad').trim()
-  if (!heroes[heroId]) {
-    await e.reply(`[尖塔] 未知角色：${heroId}`)
-    return
-  }
-  run.players.push(Engine.createPlayer(uid, heroId))
-  await Session.save(gid, run)
-  await e.reply(`[尖塔] ${heroes[heroId].name} 加入成功！当前 ${run.players.length} 人`)
-}
-
-// 开始多人游戏
-async function handleStart (e) {
-  const gid = Platform.getGroupId(e)
-  const run = await Session.get(gid)
-  if (!run || run.phase !== 'lobby') {
-    await e.reply('[尖塔] 当前没有待开始的房间')
-    return
-  }
-  if (run.ownerId !== Platform.getUserId(e)) {
-    await e.reply('[尖塔] 只有房主可以开始')
-    return
-  }
-  if (run.players.length < 1) {
-    await e.reply('[尖塔] 至少需要 1 名玩家')
-    return
-  }
-  run.phase = 'map'
-  run.map = Engine.generateMap(1)
-  await Session.save(gid, run)
-  await e.reply(`[尖塔] ${run.players.length} 人开始登塔！`)
-  await showCurrent(e, run)
+  await startRun(e, heroId)
 }
 
 // 状态查看
@@ -331,9 +312,10 @@ async function handleStatus (e) {
     const potionText = p.potions.length
       ? p.potions.map((id, i) => `[${i + 1}]${Engine.potions[id]?.name || id}`).join(' ')
       : '（空）'
-    return `${p.name} ❤️${p.hp}/${p.maxHp} 💰${p.gold} 牌组${p.deck.length} 遗物${p.relics.length}\n　药水(${p.potions.length}/${Engine.POTION_SLOTS})：${potionText}`
+    const extra = [p.stars ? `⭐${p.stars}` : '', p.osty ? `💀奥斯提${p.osty}` : ''].filter(Boolean).join(' ')
+    return `${p.name} ❤️${p.hp}/${p.maxHp} 💰${p.gold} 牌组${p.deck.length} 遗物${p.relics.length} ${extra}\n　药水(${p.potions.length}/${Engine.POTION_SLOTS})：${potionText}`
   })
-  const msg = `【尖塔状态】\n第${run.act}幕 第${run.floor}层 · ${run.phase}\n${lines.join('\n')}`
+  const msg = `【尖塔状态】\n第${run.act}幕 第${run.floor}/15层 · ${run.phase}\n${lines.join('\n')}`
   await e.reply(msg)
 }
 
@@ -351,7 +333,6 @@ async function handleData (e) {
 // 主命令分发
 async function handleCommand (e, cmd, arg) {
   const gid = Platform.getGroupId(e)
-  const uid = Platform.getUserId(e)
 
   // 按钮回调解析
   const parsed = Platform.parseCallback(e.msg, await Session.get(gid))
@@ -363,9 +344,7 @@ async function handleCommand (e, cmd, arg) {
   switch (cmd) {
     case '帮助': return sendHelp(e)
     case '单人': return handleSolo(e, arg)
-    case '组队': return handleTeam(e)
-    case '加入': return handleJoin(e, arg)
-    case '开始': return handleStart(e)
+    case '选角': return handleSelectHero(e, arg)
     case '状态': return handleStatus(e)
     case '数据': return handleData(e)
     case '结束': {
@@ -377,7 +356,7 @@ async function handleCommand (e, cmd, arg) {
 
   // 以下需要对局
   const run = await Session.get(gid)
-  if (!run) { await e.reply('[尖塔] 当前没有对局，先 #尖塔单人 或 #尖塔组队'); return }
+  if (!run) { await e.reply('[尖塔] 当前没有对局，先发送 #尖塔单人 选择角色'); return }
 
   if (!(await Session.tryLock(gid))) {
     await e.reply('[尖塔] 上一步操作还在处理中，稍后再试')
@@ -392,39 +371,22 @@ async function handleCommand (e, cmd, arg) {
         const parts = String(arg || '').trim().split(/\s+/)
         const idx = Number(parts[0]) - 1
         const targetIdx = parts.length > 1 && parts[1] !== '' ? Number(parts[1]) - 1 : null
-        const pIdx = run.mode === 'coop' ? run.currentPlayerIdx : 0
-        // 多人模式校验操作者
-        if (run.mode === 'coop' && run.players[pIdx] && run.players[pIdx].userId !== uid) {
-          await e.reply('[尖塔] 还没轮到你')
-          return
-        }
-        ret = Engine.playCard(run, pIdx, idx, targetIdx)
+        ret = Engine.playCard(run, idx, targetIdx)
         break
       }
       case '目标': {
         ret = Engine.setTarget(run, Number(arg) - 1)
         break
       }
-      case '结束回合': {
-        const pIdx = run.mode === 'coop' ? run.currentPlayerIdx : 0
-        if (run.mode === 'coop' && run.players[pIdx] && run.players[pIdx].userId !== uid) {
-          await e.reply('[尖塔] 还没轮到你')
-          return
-        }
-        ret = Engine.endTurn(run, pIdx)
+      case '结束回合':
+        ret = Engine.endTurn(run)
         break
-      }
       case '药水': {
         // 语法：药水 <药水序号> [目标序号]。不填目标用当前锁定目标
         const parts = String(arg || '').trim().split(/\s+/)
         const idx = Number(parts[0]) - 1
         const targetIdx = parts.length > 1 && parts[1] !== '' ? Number(parts[1]) - 1 : null
-        const pIdx = run.mode === 'coop' ? run.currentPlayerIdx : 0
-        if (run.mode === 'coop' && run.players[pIdx] && run.players[pIdx].userId !== uid) {
-          await e.reply('[尖塔] 还没轮到你')
-          return
-        }
-        ret = Engine.usePotion(run, pIdx, idx, targetIdx)
+        ret = Engine.usePotion(run, idx, targetIdx)
         break
       }
       case '节点': {
@@ -433,6 +395,9 @@ async function handleCommand (e, cmd, arg) {
       }
       case '选牌':
         ret = Engine.pickReward(run, 'card', Number(arg) - 1)
+        break
+      case '拿遗物':
+        ret = Engine.pickReward(run, 'relic')
         break
       case '跳过':
         ret = Engine.pickReward(run, 'skip')
@@ -475,7 +440,7 @@ export class spire extends plugin {
   constructor () {
     super({
       name: '落落插件:杀戮尖塔',
-      dsc: '群内爬塔卡牌游戏，支持单人与多人',
+      dsc: '群内单人爬塔卡牌游戏，完整三幕',
       event: 'message',
       priority: 500,
       rule: [
@@ -494,7 +459,7 @@ export class spire extends plugin {
   async handle (e) {
     if (!Platform.canPlay(e)) return rejectProtocol(e)
     const rest = String(e.msg || '').replace(/^#尖塔/, '').trim()
-    const known = ['结束回合', '单人', '组队', '加入', '开始', '状态', '数据', '结束', '出牌', '目标', '药水', '节点', '选牌', '跳过', '事件', '休息', '购买', '离开']
+    const known = ['结束回合', '单人', '选角', '状态', '数据', '结束', '出牌', '目标', '药水', '节点', '选牌', '拿遗物', '跳过', '事件', '休息', '购买', '离开']
     let cmd = '状态'
     let arg = ''
     for (const k of known) {

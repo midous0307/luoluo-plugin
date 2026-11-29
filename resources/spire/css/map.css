@@ -1,0 +1,105 @@
+/* 杀戮尖塔2 地图选节点画面 —— 竖屏专用 720x1280 */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  width: 720px;
+  height: 1280px;
+  overflow: hidden;
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  color: #f2e8d5;
+  background: #0d1117;
+}
+#container { width: 720px; height: 1280px; overflow: hidden; }
+.copyright { display: none; }
+
+.map-root-portrait {
+  position: relative;
+  width: 720px;
+  height: 1280px;
+  overflow: hidden;
+}
+.map-bg-portrait {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: brightness(0.46) saturate(0.9);
+}
+.map-root-portrait::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(8,12,18,0.9), transparent 16%, transparent 78%, rgba(8,12,18,0.94));
+}
+
+/* 顶部标题栏 */
+.map-head-portrait {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 96px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(180deg, rgba(8,12,18,0.96), rgba(8,12,18,0.62));
+  border-bottom: 1px solid rgba(220,180,110,0.45);
+}
+.map-head-title { font-size: 30px; font-weight: bold; color: #e8c37a; letter-spacing: 3px; }
+.map-head-info { font-size: 17px; color: #d8c8a8; }
+
+/* 竖屏地图画布 */
+.map-canvas-portrait {
+  position: absolute;
+  top: 104px;
+  left: 0;
+  right: 0;
+  height: 1050px;
+  z-index: 4;
+}
+.map-svg-portrait {
+  width: 720px;
+  height: 1050px;
+  display: block;
+}
+.map-line-p { stroke: #7a6c58; stroke-width: 2.5; stroke-dasharray: 5 5; opacity: 0.35; }
+.map-line-p.lit { stroke: #ffd570; stroke-width: 4; stroke-dasharray: none; opacity: 0.95; }
+.map-node-ring-p { fill: rgba(24,22,20,0.92); stroke: #8a7658; stroke-width: 2.5; }
+.map-node-p.available .map-node-ring-p {
+  fill: rgba(78,58,26,0.96);
+  stroke: #ffd970;
+  stroke-width: 4;
+  filter: drop-shadow(0 0 12px rgba(255,205,90,0.95));
+}
+.map-node-p.visited .map-node-ring-p { stroke: #8ec47c; stroke-width: 3; opacity: 0.9; }
+.map-node-p.locked { opacity: 0.38; }
+.map-ping-p { opacity: 0.9; }
+.map-floor-p { fill: #c6ad84; font-size: 15px; text-anchor: middle; }
+
+/* 底部图例 + 状态 */
+.map-foot-portrait {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 126px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(0deg, rgba(8,12,18,0.97), rgba(8,12,18,0.68));
+  border-top: 1px solid rgba(220,180,110,0.4);
+}
+.map-legend-row {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.legend-item-p { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #d8c8a8; }
+.legend-item-p img { width: 26px; height: 26px; object-fit: contain; }
+.map-foot-stat { font-size: 16px; color: #cbb995; letter-spacing: 1px; }
+.map-foot-note { font-size: 13px; color: #a89a82; }
