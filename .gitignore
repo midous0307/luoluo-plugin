@@ -1,2 +1,9 @@
+# 运行时用户配置（首次启动从旧 config/config.js 迁移，不随 git 更新覆盖）
 config/config.js
+data/config.json
+temp/
 tools/.cache/
+
+# 依赖与本地锁文件（在 TRSS-Yunzai 根目录执行 pnpm i 安装）
+node_modules/
+package-lock.json

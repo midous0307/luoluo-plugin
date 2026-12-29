@@ -1,21 +1,18 @@
 import fs from 'node:fs'
 import { exec, execSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import plugin from '../../../lib/plugins/plugin.js'
 import makemsg from '../../../lib/common/common.js'
+import { Paths } from '#luoluo'
 
 const PLUGIN = '落落插件'
 
-// 更新期间挡住重复请求，免得两个 git pull 抢 index.lock
 let updating = false
 
-// 插件根目录，从 apps/update.js 往上退一级
-const pluginPath = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '')
+const pluginPath = Paths.ROOT
 
-// 仓库地址交给 package.json，等确认上传后改那一份就行
 const repoUrl = () => {
   try {
-    const pkg = JSON.parse(fs.readFileSync(`${pluginPath}/package.json`, 'utf8'))
+    const pkg = JSON.parse(fs.readFileSync(Paths.pluginPath('package.json'), 'utf8'))
     return pkg.repository?.url || ''
   } catch {
     return ''
@@ -39,7 +36,6 @@ function replyError (e, error, what) {
   e.reply(`${what}失败：${error?.message || error}\n详细原因请看控制台`)
 }
 
-// 更新完拉起新进程，优先用 TRSS 自带的 restart
 async function restartBot () {
   if (globalThis.Bot?.restart) {
     await Bot.restart()
@@ -82,7 +78,7 @@ export class update extends plugin {
         '当前插件目录不是 Git 仓库，没法用命令更新。',
         '\n请先把插件以 git clone 的方式装到 plugins/luoluo-plugin：',
         `\n${repoUrl() || '（仓库地址待填写）'}`,
-        '\n注意：clone 前请把现有的 config/config.js 备份好。'
+        '\n用户配置保存在 data/config.json，不会被更新覆盖。'
       ])
       return true
     }

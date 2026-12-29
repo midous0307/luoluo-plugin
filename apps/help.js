@@ -1,9 +1,8 @@
 import lodash from 'lodash'
-import { Version, Common, Data } from '../components/index.js'
-import HelpTheme from './help/HelpTheme.js'
-
-const _path = process.cwd()
-const helpPath = `${_path}/plugins/luoluo-plugin/resources/help`
+import plugin from '../../../lib/plugins/plugin.js'
+import { Version, Common } from '#luoluo'
+import { helpCfg, helpList } from '../config/system/help_system.js'
+import { HelpTheme } from '#luoluo.models'
 
 export class help extends plugin {
 	constructor() {
@@ -26,38 +25,24 @@ export class help extends plugin {
 	}
 
 async help (e) {
-  let custom = {}
-  let help = {}
-
-  let { diyCfg, sysCfg } = await Data.importCfg('help')
-
-  custom = help
-
-  let helpConfig = lodash.defaults(diyCfg.helpCfg || {}, custom.helpCfg, sysCfg.helpCfg)
-  let helpList = diyCfg.helpList || custom.helpList || sysCfg.helpList
-  let helpGroup = []
-
+  const helpGroup = []
   lodash.forEach(helpList, (group) => {
-    if (group.auth && group.auth === 'master' && !e.isMaster) {
-      return true
-    }
-
-    lodash.forEach(group.list, (help) => {
-      let icon = help.icon * 1
+    if (group.auth === 'master' && !e.isMaster) return
+    lodash.forEach(group.list, (item) => {
+      const icon = Number(item.icon) || 0
       if (!icon) {
-        help.css = 'display:none'
+        item.css = 'display:none'
       } else {
-        let x = (icon - 1) % 10
-        let y = (icon - x - 1) / 10
-        help.css = `background-position:-${x * 50}px -${y * 50}px`
+        const x = (icon - 1) % 10
+        const y = (icon - x - 1) / 10
+        item.css = `background-position:-${x * 50}px -${y * 50}px`
       }
     })
-
     helpGroup.push(group)
   })
-  let themeData = await HelpTheme.getThemeData(diyCfg.helpCfg || {}, sysCfg.helpCfg || {})
+  const themeData = await HelpTheme.getThemeData(helpCfg)
   return await Common.render('help/index', {
-    helpCfg: helpConfig,
+    helpCfg,
     helpGroup,
     ...themeData,
     element: 'default'

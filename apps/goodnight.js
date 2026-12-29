@@ -3,21 +3,15 @@ import plugin from '../../../lib/plugins/plugin.js'
 import moment from 'moment'
 import schedule from 'node-schedule'
 import yunzaiCfg from '../../../lib/config/config.js'
-import { Cfg } from '../components/index.js'
+import { Cfg, Paths, Store, bootInfo } from '#luoluo'
 
 const PLUGIN = '落落插件'
-const _path = process.cwd()
-const voicePath = `${_path}/plugins/luoluo-plugin/resources/goodnight.mp3`
+const voicePath = Paths.resPath('goodnight.mp3')
 
 // 配置启动时读一次，改完记得重启机器人。默认值只在 config/system/cfg_system.js 里写一份
-const cfgSchema = Cfg.getCfgSchema()
-const defVal = (group, key) => cfgSchema[group].cfg[key].def
-
 const bothujiao = !!Cfg.get('bothujiao')
-const voiceRateRaw = Number(Cfg.get('voiceRate'))
-const voiceRate = Number.isFinite(voiceRateRaw) ? Math.min(1, Math.max(0, voiceRateRaw)) : defVal('basic', 'voiceRate')
-const tzRaw = Number(Cfg.get('timezone'))
-const tz = Number.isFinite(tzRaw) ? tzRaw : defVal('basic', 'timezone')
+const voiceRate = Cfg.get('voiceRate')
+const tz = Cfg.get('timezone')
 
 // 这些文案是按说话时间挑的，跟命令触发没关系，就放在代码里，改完重启即可
 const words = {
@@ -47,11 +41,11 @@ const KEY_WAN = 'luoluo:wandata_'
 
 if (!(await redis.get(KEY_ZA_NUM))) {
   await redis.set(KEY_ZA_NUM, '0')
-  logger.info(`${PLUGIN}:早安排行重置`)
+  bootInfo('早安排行计数已初始化')
 }
 if (!(await redis.get(KEY_WA_NUM))) {
   await redis.set(KEY_WA_NUM, '0')
-  logger.info(`${PLUGIN}:晚安排行重置`)
+  bootInfo('晚安排行计数已初始化')
 }
 
 // 清空排名的时间也交给配置，格式按「时:分」来；解析不了就用清单里的默认值
@@ -64,34 +58,33 @@ function parseClock (text, fallback) {
   }
 }
 
-const zaoReset = parseClock(Cfg.get('zaoRankReset'), parseClock(defVal('system', 'zaoRankReset')))
-const wanReset = parseClock(Cfg.get('wanRankReset'), parseClock(defVal('system', 'wanRankReset')))
+const zaoReset = parseClock(Cfg.get('zaoRankReset'), parseClock(Cfg.def('zaoRankReset')))
+const wanReset = parseClock(Cfg.get('wanRankReset'), parseClock(Cfg.def('wanRankReset')))
 
 schedule.scheduleJob(`0 ${zaoReset.m} ${zaoReset.h} * * ?`, () => {
   redis.set(KEY_ZA_NUM, '0')
   logger.info(`${PLUGIN}:早安排名已清空`)
 })
+bootInfo(`早安排名清空时间：每日 ${zaoReset.h}:${String(zaoReset.m).padStart(2, '0')}`)
 schedule.scheduleJob(`0 ${wanReset.m} ${wanReset.h} * * ?`, () => {
   redis.set(KEY_WA_NUM, '0')
   logger.info(`${PLUGIN}:晚安排名已清空`)
 })
+bootInfo(`晚安排名清空时间：每日 ${wanReset.h}:${String(wanReset.m).padStart(2, '0')}`)
 
-// 机器人名字从 Yunzai 自己的配置取
-const getBotName = (e) => {
-  const groupCfg = yunzaiCfg.getGroup(e?.self_id || '', e?.group_id || '')
-  const alias = groupCfg?.botAlias
-  const list = Array.isArray(alias) ? alias : alias ? [alias] : []
-  return String(list.find(n => n) || '')
+// 机器人别名从 Yunzai 自己的配置取，两处共用一份解析
+function botAliases (e) {
+  const alias = yunzaiCfg.getGroup(e?.self_id || '', e?.group_id || '')?.botAlias
+  return (Array.isArray(alias) ? alias : alias ? [alias] : []).map(String).filter(Boolean)
 }
+
+const getBotName = (e) => botAliases(e)[0] || ''
 
 // 群里喊机器人的方式不止一种：@、带别名前缀、正文里提到别名都算
 const hasAliasInMsg = (e) => {
   if (e?.hasAlias) return true
-  const groupCfg = yunzaiCfg.getGroup(e?.self_id || '', e?.group_id || '')
-  const alias = groupCfg?.botAlias
-  const list = Array.isArray(alias) ? alias : alias ? [alias] : []
   const msg = String(e?.msg || '').replace(/\s/g, '')
-  return list.some(name => !!name && msg.includes(String(name)))
+  return botAliases(e).some(name => msg.includes(name))
 }
 
 // 别名前缀由 Yunzai 加载器统一剥掉，正则这边只管 @ 后面的正文
@@ -104,15 +97,7 @@ const regZaoRank = `^${cmdPrefix}我是?第几个?(起床|早安)的?(？)?$`
 // 文案雨露均沾，每条机会一样
 const pick = (list) => (Array.isArray(list) && list.length ? list[Math.floor(Math.random() * list.length)] : '')
 
-// redis 里没数据时 JSON.parse 会报错，这里兜一下
-async function getJSON (key) {
-  try {
-    const text = await redis.get(key)
-    return text ? JSON.parse(text) : null
-  } catch (e) {
-    return null
-  }
-}
+const getJSON = (key) => Store.getJSON(key, null)
 
 // 把 08:05:00 收拾成 8点5分
 const fmtTime = (ts) => moment(ts).utcOffset(tz).format('HH点mm分ss秒')
@@ -134,7 +119,7 @@ function fmtDuration (ms) {
 }
 
 // 开了「只理自己人」才走这里：私聊、@机器人、喊了别名，都算找得到我们
-// 别名前缀 core 剥完后会在 e.hasAlias 上打标记，正文里提到别名也认
+// 别名前缀由 Yunzai 加载器剥掉并打上 e.hasAlias 标记，正文里提到别名也认
 function canTrigger (e) {
   if (!bothujiao) return true
   if (!e.isGroup || e.isPrivate) return true

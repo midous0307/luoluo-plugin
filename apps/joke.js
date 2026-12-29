@@ -1,34 +1,19 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import { segment } from 'oicq'
+import { HttpClient } from '#luoluo'
 
 const PLUGIN = '落落插件'
 
 const API = 'https://api.tianapi.com/joke/index?key=bd3bffa6239428252b083784aa929736'
 
-// 老版本 Yunzai 没有全局 fetch，就退回 node-fetch
-const fetchFn = globalThis.fetch || (await import('node-fetch')).default
-
-async function getJoke (timeout = 8000) {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), timeout)
-  try {
-    const res = await fetchFn(API, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'luoluo-plugin' }
-    })
-    if (!res.ok) return null
-    const data = await res.json()
-    if (data.code !== 200) return null
-    const list = data.newslist
-    if (!Array.isArray(list) || !list.length) return null
-    const item = list[Math.floor(Math.random() * list.length)]
-    const content = String(item?.content || '').trim()
-    return content || null
-  } catch (e) {
-    return null
-  } finally {
-    clearTimeout(timer)
-  }
+async function getJoke () {
+  const data = await HttpClient.fetchJson(API, { timeout: 8000 })
+  if (data?.code !== 200) return null
+  const list = data.newslist
+  if (!Array.isArray(list) || !list.length) return null
+  const item = list[Math.floor(Math.random() * list.length)]
+  const content = String(item?.content || '').trim()
+  return content || null
 }
 
 export class joke extends plugin {

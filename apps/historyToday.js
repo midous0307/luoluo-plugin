@@ -1,33 +1,14 @@
 import plugin from '../../../lib/plugins/plugin.js'
-
-// 老版本 Yunzai 没有全局 fetch，就退回 node-fetch
-const fetchFn = globalThis.fetch || (await import('node-fetch')).default
+import { HttpClient } from '#luoluo'
 
 const HOSTS = [
   'https://60s.crystelf.top',
   'https://60s.zellon.top'
 ]
 
-async function request (url, timeout = 8000) {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), timeout)
-  try {
-    const res = await fetchFn(url, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'luoluo-plugin' }
-    })
-    if (!res.ok) return null
-    return await res.text()
-  } catch (e) {
-    return null
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 async function getHistoryText () {
   for (const host of HOSTS) {
-    const text = await request(`${host}/v2/today-in-history?encoding=text`)
+    const text = await HttpClient.fetchText(`${host}/v2/today-in-history?encoding=text`, { timeout: 8000 })
     if (text && text.trim().startsWith('历史上的今天')) return text.trim()
   }
   return null

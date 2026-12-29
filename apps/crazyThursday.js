@@ -1,7 +1,7 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import schedule from 'node-schedule'
-import { Cfg } from '../components/index.js'
-import { getCrazyText } from '../components/CrazyText.js'
+import { Cfg, bootInfo, bootError } from '#luoluo'
+import { getCrazyText } from '#luoluo.models'
 
 const PLUGIN = '落落插件'
 
@@ -9,7 +9,7 @@ const PLUGIN = '落落插件'
 const pushEnabled = !!Cfg.get('crazyPush')
 const pushCron = String(Cfg.get('crazyCron') || '')
 
-// 白名单就是开关本身：开了推送，群号就写进 config/config.js
+// 白名单就是开关本身：开了推送，群号就写进 data/config.json
 // 群号统一按字符串比，主人手填数字或字符串都能对上
 const getPushGroups = () => {
   const groups = Cfg.get('crazyGroups')
@@ -46,18 +46,18 @@ async function pushCrazy () {
   }
 }
 
-// 配置启动时读一次
+// 配置启动时读一次；提示统一交给启动日志，由 index.js 集中打印
 try {
   if (pushCron) {
     const job = schedule.scheduleJob(pushCron, pushCrazy)
     if (job) {
-      logger.info(`${PLUGIN}:疯四定时推送已加载：${pushCron}`)
+      bootInfo(`疯四定时推送已加载：${pushCron}（总开关：${pushEnabled ? '开' : '关'}，推送群：${getPushGroups().length} 个）`)
     } else {
-      logger.error(`${PLUGIN}:推送时间 ${pushCron} 不是合法的 cron，定时任务错误`)
+      bootError(`疯四推送时间 ${pushCron} 不是合法的 cron，定时任务错误`)
     }
   }
 } catch (e) {
-  logger.error(`${PLUGIN}:推送时间 ${pushCron} 解析失败：${e}`)
+  bootError(`疯四推送时间 ${pushCron} 解析失败：${e}`)
 }
 
 export class crazyThursday extends plugin {

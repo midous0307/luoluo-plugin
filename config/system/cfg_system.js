@@ -1,8 +1,3 @@
-/*
- * 配置清单。config/config.js 里的每一项都从这里来。
- * 生成器会照着这份清单写文件，改配置请改 config/config.js。
- */
-
 const toNum = (n, def, min, max) => {
   const v = Number(n)
   return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def
@@ -34,6 +29,12 @@ export const cfgSchema = {
         def: 0.34,
         input: (n) => toNum(n, 0.34, 0, 1)
       },
+      guessAudioFallback: {
+        title: '猜歌第三方音源兜底',
+        key: '猜歌第三方音源',
+        desc: '网易云官方直链无版权时，是否允许用第三方 Meting 兼容音源解析完整音频；关掉则只用官方直链',
+        def: true
+      },
       timezone: {
         title: '时区',
         key: '时区',
@@ -44,7 +45,7 @@ export const cfgSchema = {
     }
   },
   crazy: {
-    title: '疯四推送设置',
+    title: '疯狂星期四推送设置',
     cfg: {
       crazyPush: {
         title: '定时推送总开关',
@@ -63,33 +64,8 @@ export const cfgSchema = {
       crazyGroups: {
         title: '推送群名单',
         key: '推送群',
-        desc: '群主或管理员发 #开启疯四推送 会自动把群号写到这里，发 #关闭疯四推送 自动移出；一般不用手动改',
+        desc: '群主或管理员发 #开启疯狂星期四推送 会自动把群号写到这里，发 #关闭疯狂星期四推送 自动移出；一般不用手动改',
         def: []
-      }
-    }
-  },
-  spire: {
-    title: '杀戮尖塔设置',
-    cfg: {
-      spireOfficialOnly: {
-        title: '仅限官方机器人',
-        key: '尖塔仅限官方机器人',
-        desc: '打开后 OneBot/ICQQ 等协议端无法进行尖塔游戏，只有带按钮的 QQ 官方机器人能玩；本地测试可临时关掉',
-        def: true
-      },
-      spireRecallOld: {
-        title: '撤回上一张画面',
-        key: '尖塔撤回旧画面',
-        desc: '每次操作后撤回上一条游戏画面，减少刷屏。官方只允许撤回 2 分钟内的消息，过期就留着',
-        def: true
-      },
-      spireOfficialMode: {
-        title: '官方机器人模式',
-        key: '尖塔官方模式',
-        desc: 'raw=图片+按钮，legacy=图片+文字，auto=自动判断。默认 auto',
-        def: 'auto',
-        type: 'str',
-        input: (s) => ['raw', 'legacy', 'auto'].includes(String(s)) ? String(s) : 'auto'
       }
     }
   },

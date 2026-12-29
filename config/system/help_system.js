@@ -1,8 +1,3 @@
-/*
- * 帮助面板配置：直接改这里的 helpCfg / helpList，改完重启生效。
- * 不要再新建 config/help.js 覆盖，也不要放回旧的 help_default.js 示例文件。
- */
-
 export const helpCfg = {
   title: '【落落】帮助',
   subTitle: 'Yunzai-Bot & luoluo-plugin',
@@ -30,7 +25,7 @@ export const helpList = [{
   },{
     icon: 65,
     title: '#疯狂星期四',
-    desc: '随机来一条又新又骚的疯四文案'
+    desc: '随机来一条疯狂星期四文案'
   }, {
     icon: 66,
     title: '#开启 / #关闭疯四推送',
@@ -46,7 +41,7 @@ export const helpList = [{
   }, {
     icon: 69,
     title: '#今日新闻',
-    desc: '每天 60 秒读懂世界，发一张新闻长图'
+    desc: '每天 60 秒读懂世界'
   }, {
     icon: 70,
     title: '#讲个笑话',
@@ -54,18 +49,56 @@ export const helpList = [{
   }, {
     icon: 71,
     title: '#21点 / #叫牌 / #停牌',
-    desc: '群里开一局21点，轮流叫牌比大小'
+    desc: '开一局21点，轮流叫牌比大小'
+  }, {
+    icon: 79,
+    title: '#猜歌 / #我猜 歌名',
+    desc: '听歌猜歌名抢答，#结束猜歌 可结束当前题'
+  }, {
+    icon: 80,
+    title: '#今日doro结局 / #doro结局',
+    desc: '今日固定结局，#doro结局 每人每天限抽一次'
+  }]
+},{
+  group: '价格查询',
+  list: [{
+    icon: 76,
+    title: '#今日油价 省份',
+    desc: '需带省份，查92/95/98号汽油和0号柴油，例：#今日油价 浙江'
+  }, {
+    icon: 77,
+    title: '#今日气价',
+    desc: '查各省车用LNG加注价格'
+  }, {
+    icon: 78,
+    title: '#今日金价',
+    desc: '查24K金每克与每盎司的人民币报价'
+  }]
+},{
+  group: 'Coser 图片',
+  list: [{
+    icon: 81,
+    title: '#原神cos',
+    desc: '支持热门/最新/日榜/周榜/月榜与 xN 数量'
+  }, {
+    icon: 82,
+    title: '#星铁cos',
+    desc: '支持热门/最新/日榜/周榜/月榜与 xN 数量'
+  }, {
+    icon: 82,
+    title: '#鸣潮cos',
+    desc: '支持热门/最新/日榜/周榜/月榜与 xN 数量'
   }]
 },{
   group: '早安晚安',
   list: [{
     icon: 61,
     title: '早安 / 早上好',
-    desc: '6-10点问候并计算睡眠时长，其他时间有特别回复'
+    desc: '早安问候'
   }, {
     icon: 62,
     title: '晚安 / 睡觉了',
-    desc: '18点至次日6点记录睡觉时间，每天限一次'
+    desc: '晚安问候'
   }, {
     icon: 63,
     title: '我是第几个睡觉的？',
@@ -76,23 +109,12 @@ export const helpList = [{
     desc: '查询今天的起床排名'
   }]
 },{
-  group: '杀戮尖塔2',
-  list: [{
-    icon: 74,
-    title: '#尖塔单人',
-    desc: '【官机功能】单人爬塔，完整三幕，五角色可选钮'
-  }, {
-    icon: 75,
-    title: '#尖塔结束',
-    desc: '结束卡了bug的这一局'
-  }]
-},{
   group: '管理命令，仅管理员可用',
   auth: 'master',
   list: [{
     icon: 72,
     title: '#落落更新 / #落落更新日志',
-    desc: '主人专用，从 GitHub 拉取更新并查看更新记录'
+    desc: '管理员专用，拉取更新并查看更新记录'
   }, {
     icon: 73,
     title: '#落落版本',

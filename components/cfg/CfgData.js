@@ -1,58 +1,114 @@
-import { cfgSchema } from '../../config/system/cfg_system.js'
-import lodash from 'lodash'
-import Data from '../Data.js'
 import fs from 'node:fs'
+import lodash from 'lodash'
+import { pathToFileURL } from 'node:url'
+import { cfgSchema } from '../../config/system/cfg_system.js'
+import { dataPath, pluginPath } from '../Paths.js'
 
-const pluginPath = `${process.cwd()}/plugins/luoluo-plugin/`
+const USER_FILE = dataPath('config.json')
+const LEGACY_FILE = pluginPath('config', 'config.js')
 
-let cfgData = {
-  saveCfg (cfg) {
-    let ret = []
-    lodash.forEach(cfgSchema, (cfgGroup) => {
-      ret.push(`/** ************ 【${cfgGroup.title}】 ************* */`)
-      lodash.forEach(cfgGroup.cfg, (cfgItem, cfgKey) => {
-        ret.push(`// ${cfgItem.desc || cfgItem.title}`)
-        let val = Data.def(cfg[cfgKey], cfgItem.def)
-        if (cfgItem.input) {
-          val = cfgItem.input(val)
-        }
-        if (cfgItem.type === 'str') {
-          ret.push(`export const ${cfgKey} = '${val.toString()}'`, '')
-        } else if (Array.isArray(val)) {
-          ret.push(`export const ${cfgKey} = ${JSON.stringify(val)}`, '')
-        } else {
-          ret.push(`export const ${cfgKey} = ${val.toString()}`, '')
-        }
-      })
+const fail = (msg) => {
+  if (globalThis.logger?.error) globalThis.logger.error(msg)
+  else console.error(msg)
+}
+
+// 读旧版 ESM 配置文件（仅迁移一次）
+async function readLegacy () {
+  try {
+    if (!fs.existsSync(LEGACY_FILE)) return {}
+    const mod = await import(`${pathToFileURL(LEGACY_FILE).href}?t=${Date.now()}`)
+    return lodash.toPlainObject(mod)
+  } catch (e) {
+    fail(`[落落插件] 旧配置迁移失败：${e}`)
+    return {}
+  }
+}
+
+function readUser () {
+  try {
+    if (!fs.existsSync(USER_FILE)) return null
+    const json = JSON.parse(fs.readFileSync(USER_FILE, 'utf8'))
+    return json && typeof json === 'object' && !Array.isArray(json) ? json : null
+  } catch (e) {
+    fail(`[落落插件] 用户配置解析失败，将使用默认值：${e}`)
+    return null
+  }
+}
+
+function writeUser (cfg) {
+  try {
+    fs.mkdirSync(dataPath(), { recursive: true })
+    const tmp = `${USER_FILE}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8')
+    fs.renameSync(tmp, USER_FILE)
+  } catch (e) {
+    fail(`[落落插件] 用户配置写入失败：${e}`)
+  }
+}
+
+// 唯一校验/归一化入口：schema.input 负责把值钳到合法范围
+function sanitize (raw) {
+  const out = {}
+  lodash.forEach(cfgSchema, (group) => {
+    lodash.forEach(group.cfg, (item, key) => {
+      const val = lodash.get(raw, key, item.def)
+      out[key] = item.input ? item.input(val) : val
     })
-    fs.writeFileSync(`${pluginPath}config/config.js`, ret.join('\n'), 'utf8')
+  })
+  return out
+}
+
+let cfg = readUser()
+if (cfg === null) {
+  cfg = sanitize(await readLegacy())
+  writeUser(cfg)
+} else {
+  cfg = sanitize(cfg)
+}
+
+// 按英文 key 找 schema 项（getCfgSchemaMap 保留原来的中文 key 兼容）
+function schemaItem (cfgKey) {
+  let found
+  lodash.forEach(cfgSchema, (group) => {
+    if (group.cfg?.[cfgKey]) found = group.cfg[cfgKey]
+  })
+  return found
+}
+
+export default {
+  getCfg () {
+    return cfg
   },
 
-  async getCfg () {
-    let ret = lodash.toPlainObject(await Data.importModule('config/config.js'))
-    // 默认值统一取自 cfg_system.js 的清单，第一次启动时 config.js 不存在也无妨
-    lodash.forEach(cfgSchema, (cfgGroup) => {
-      lodash.forEach(cfgGroup.cfg, (cfgItem, cfgKey) => {
-        ret[cfgKey] = Data.def(ret[cfgKey], cfgItem.def)
-      })
-    })
-    return ret
+  setCfg (rote, val) {
+    const item = schemaItem(rote)
+    const next = item?.input ? item.input(val) : val
+    lodash.set(cfg, rote, next)
+    writeUser(cfg)
   },
 
-  getCfgSchemaMap () {
-    let ret = {}
-    lodash.forEach(cfgSchema, (cfgGroup) => {
-      lodash.forEach(cfgGroup.cfg, (cfgItem, cfgKey) => {
-        ret[cfgItem.key] = cfgItem
-        cfgItem.cfgKey = cfgKey
-      })
-    })
-    return ret
+  delCfg (rote) {
+    lodash.set(cfg, rote, undefined)
+    cfg = sanitize(cfg)
+    writeUser(cfg)
   },
 
   getCfgSchema () {
     return cfgSchema
+  },
+
+  getCfgSchemaMap () {
+    const ret = {}
+    lodash.forEach(cfgSchema, (group) => {
+      lodash.forEach(group.cfg, (item, cfgKey) => {
+        ret[cfgKey] = item
+        item.cfgKey = cfgKey
+      })
+    })
+    return ret
+  },
+
+  def (key) {
+    return schemaItem(key)?.def
   }
 }
-
-export default cfgData

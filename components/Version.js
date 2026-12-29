@@ -1,15 +1,15 @@
-import fs from 'fs'
+import fs from 'node:fs'
 import lodash from 'lodash'
+import { pluginPath, yunzaiPath } from './Paths.js'
 
-const _path = process.cwd()
-const _logPath = `${_path}/plugins/luoluo-plugin/CHANGELOG.md`
+const _logPath = pluginPath('CHANGELOG.md')
 
 let logs = {}
 let changelogs = []
 let currentVersion
 let versionCount = 4
 
-let packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+let packageJson = JSON.parse(fs.readFileSync(yunzaiPath('package.json'), 'utf8'))
 
 const getLine = function (line) {
   line = line.replace(/(^\s*\*|\r)/g, '')
