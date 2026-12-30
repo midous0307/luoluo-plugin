@@ -5,12 +5,13 @@ import { HttpClient, Paths } from '#luoluo'
 const CACHE_DIR = Paths.tempPath('doroEnding')
 const CACHE_TTL = 30 * 24 * 3600 * 1000
 const CACHE_MAX = 200
-const FETCH_TIMEOUT = 8000
+const FETCH_TIMEOUT = 12000
 
 // 图源：Gitee 国内直链（47 张，稳定）优先，GitHub 100 张图库补充新结局
 const GITEE_ASSETS = 'https://gitee.com/seewhy_ran/doroending_pic_assets/raw/main/DoroEndingPic/'
-const GH_ASSETS = 'https://raw.githubusercontent.com/SeeWhyRan/doroending_pic_assets/main/DoroEndingPic/'
-const GH_COMMUNITY = 'https://raw.githubusercontent.com/Futureppo/astrbot_plugin_doro_today/main/doro/'
+const GH_ASSETS = 'https://cdn.jsdelivr.net/gh/SeeWhyRan/doroending_pic_assets@main/DoroEndingPic/'
+const GH_COMMUNITY = 'https://cdn.jsdelivr.net/gh/Futureppo/astrbot_plugin_doro_today@master/doro/'
+const GH_COMMUNITY_RAW = 'https://raw.githubusercontent.com/Futureppo/astrbot_plugin_doro_today/master/doro/'
 const GH_OPPEN = 'https://raw.githubusercontent.com/OppenHaix/doro-today/master/images/ending/'
 
 // [中文名, 一句话梗概, Gitee 英文文件名（47 库）, GitHub 中文文件名（100 图库）, OppenHaix 英文名]
@@ -166,10 +167,11 @@ function imageSources (ending) {
   if (local) sources.push({ label: '本地资源', local: true })
   if (ending.gitee) {
     sources.push({ label: 'doroending_pic_assets（Gitee）', url: GITEE_ASSETS + ending.gitee })
-    sources.push({ label: 'doroending_pic_assets（GitHub）', url: GH_ASSETS + ending.gitee })
+    sources.push({ label: 'doroending_pic_assets（jsDelivr）', url: GH_ASSETS + ending.gitee })
   }
   if (ending.gh) {
-    sources.push({ label: 'astrbot_plugin_doro_today 图库', url: GH_COMMUNITY + encodeURIComponent(ending.gh) })
+    sources.push({ label: 'astrbot_plugin_doro_today 图库（jsDelivr）', url: GH_COMMUNITY + encodeURIComponent(ending.gh) })
+    sources.push({ label: 'astrbot_plugin_doro_today 图库（GitHub）', url: GH_COMMUNITY_RAW + encodeURIComponent(ending.gh) })
   }
   if (ending.opp) {
     sources.push({ label: 'doro-today（OppenHaix）', url: GH_OPPEN + ending.opp })

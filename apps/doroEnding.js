@@ -67,17 +67,17 @@ export class doroEnding extends plugin {
     super({
       name: PLUGIN,
       dsc: '每日抽取一个 doro 结局',
-      event: 'message.group',
+      event: 'message',
       priority: 800,
       rule: [
-        { reg: /^[#＃]今日[dD][oO][rR][oO]结局$/, fnc: 'today' },
-        { reg: /^[#＃][dD][oO][rR][oO]结局$/, fnc: 'reroll' }
+        { reg: /^[#＃]今日(?:[dD][oO][rR][oO])?结局$/, fnc: 'today' },
+        { reg: /^[#＃](?:[dD][oO][rR][oO]|随机)结局$/, fnc: 'reroll' }
       ]
     })
   }
 
   async today () {
-    const gid = String(this.e.group_id)
+    const gid = String(this.e.group_id || this.e.user_id || '')
     return sendEnding(this.e, pickDailyEnding(gid), false)
   }
 

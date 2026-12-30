@@ -56,7 +56,7 @@ export const helpList = [{
     desc: '听歌猜歌名抢答，#结束猜歌 可结束当前题'
   }, {
     icon: 80,
-    title: '#今日doro结局 / #doro结局',
+    title: '#今日结局 / #doro结局',
     desc: '今日固定结局，#doro结局 每人每天限抽一次'
   }]
 },{
